@@ -7,7 +7,7 @@
 **pi-desktop** —— 基于 pi agent SDK（`@earendil-works/pi-coding-agent`）构建的 Electron 桌面端 AI 编码助手。提供对话、会话树、代码/diff 工作区、内置终端与浏览器、MCP、技能与钩子、记忆、Goal/Plan 长任务、子 agent 与后台任务、多供应商模型管理等能力。
 
 - 技术栈：Electron 44 + React 18 + TypeScript 5 + Vite 6 + Zustand 4（单一 store）+ Tailwind CSS 3 + Monaco Editor + xterm.js/node-pty
-- pi SDK 版本：`@earendil-works/pi-coding-agent@1.4.0`（底层依赖 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`），**进程内**使用，不 spawn `pi` CLI
+- pi SDK 版本：`@earendil-works/pi-coding-agent@1.10.0`（底层依赖 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-schema`），**进程内**使用，不 spawn `pi` CLI
 - 配置目录：`~/.pi-desktop/`，与 pi CLI 的 `~/.pi/agent/` 完全隔离（无迁移）
 - UI 色板：One Dark Pro（Tailwind 自定义 `od-*` 色系，见 `tailwind.config.ts`）
 - 语言：界面文案为中文，集中管理在 `src/i18n/zh.ts`

@@ -20,6 +20,9 @@ export default function ChatHeader() {
   const sessionLabel = usePiStore((s) => s.sessionLabel);
   const [refreshTick, setRefreshTick] = useState(0);
   const isStreaming = usePiStore((s) => s.isStreaming);
+  // SDK 1.10.0 起 reload() 在流式输出/压缩期间直接抛错（"Wait for the current response to finish before reloading."），
+  // 这里把按钮按忙闲状态禁掉，避免点击后落成未捕获的 rejection。
+  const isCompacting = usePiStore((s) => s.isCompacting);
   const setSessionLabel = usePiStore((s) => s.setSessionLabel);
   const treeViewOpen = usePiStore((s) => s.treeViewOpen);
   const setTreeViewOpen = usePiStore((s) => s.setTreeViewOpen);
@@ -75,7 +78,7 @@ export default function ChatHeader() {
   };
 
   const handleReload = async () => {
-    if (reloading) return;
+    if (reloading || isStreaming || isCompacting) return;
     setReloading(true);
     try {
       await window.pi.reloadSession();
@@ -99,7 +102,7 @@ export default function ChatHeader() {
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             onClick={handleReload}
-            disabled={reloading}
+            disabled={reloading || isStreaming || isCompacting}
             className="flex items-center rounded-md px-1.5 py-1 text-xs text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-text-bright disabled:opacity-50"
             title={t.reloadSession}
           >

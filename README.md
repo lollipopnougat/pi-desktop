@@ -150,7 +150,7 @@
 | 编辑器    | Monaco Editor 0.52                                                                     |
 | 终端      | @xterm/xterm 6 + node-pty 1.1                                                          |
 | Markdown  | marked 18 + DOMPurify + highlight.js 11                                                |
-| Agent SDK | @earendil-works/pi-coding-agent 1.4.0（+ pi-ai 1.4.0）                                 |
+| Agent SDK | @earendil-works/pi-coding-agent 1.10.0（+ pi-ai 1.10.0）                              |
 | MCP       | @modelcontextprotocol/sdk 1.30                                                         |
 | 测试      | Vitest 4（77 个测试文件）                                                              |
 | 打包      | electron-builder 26                                                                    |

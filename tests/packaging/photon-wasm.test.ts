@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import {
   PHOTON_WASM_FILENAME,
@@ -20,7 +21,8 @@ import {
   resolvePhotonWasm
 } from '../../scripts/photon-wasm';
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+// 必须用 fileURLToPath：Windows 上 URL#pathname 是 `/D:/...`，path.resolve 会拼出 `D:\D:\...`
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function makeTempProject(): string {
   return mkdtempSync(path.join(os.tmpdir(), 'pi-photon-wasm-'));
