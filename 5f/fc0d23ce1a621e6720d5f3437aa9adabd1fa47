@@ -1,0 +1,182 @@
+electron/pi-bridge.ts
+  s_ca68dc0a484d8c::t_ee705ec877f970 618-622
+  s_ca68dc0a484d8c::t_89222590f7a1ef 1380-1391,1407,1411
+  s_ca68dc0a484d8c::t_fc08d76ada3527 279-283,1238-1242,1244-1250
+  s_ca68dc0a484d8c::t_c2de477d5860cd 42
+  s_ca68dc0a484d8c::t_b78ae34a009430 615
+  s_ca68dc0a484d8c::t_27417ddadbd822 41,1374-1379,1392-1406
+  s_ca68dc0a484d8c::t_50a5af28c06da3 1408
+electron/browser/controller.ts
+  s_ca68dc0a484d8c::t_809432f6459168 48-50,486,497,680-684,783-785
+  s_ca68dc0a484d8c::t_bea405813e8d1a 27,408,430-436,439-440,442-445,447-449
+electron/ipc/permission-ipc.ts
+  s_ca68dc0a484d8c::t_da6dcbc9c8b282 8-9,17,94-98,103,108-120
+  s_ca68dc0a484d8c::t_75756228dae264 89
+  s_ca68dc0a484d8c::t_3b683b5ddd0773 121
+README.md
+  s_ca68dc0a484d8c::t_820e702e2463b2 39
+  s_ca68dc0a484d8c::t_4293bd636500be 88
+  s_ca68dc0a484d8c::t_3a2c6fcca8c38e 40
+  s_ca68dc0a484d8c::t_75756228dae264 158,280
+  s_ca68dc0a484d8c::t_da955e7be3f2d9 63-64,104-106,110,113,160,281,290
+tests/permission/rules.test.ts
+  s_ca68dc0a484d8c::t_32846015966bdf 153,155-163
+  s_ca68dc0a484d8c::t_75756228dae264 50-52,102-104
+  s_ca68dc0a484d8c::t_6819e9ebfc1281 1-49,53-101,105-152,154,164-182
+src/i18n/zh.ts
+  s_ca68dc0a484d8c::t_222fe50d51a3a9 1460-1480
+  s_ca68dc0a484d8c::t_e786e1bb40404f 1443-1444,1447-1455
+  s_ca68dc0a484d8c::t_eee16188c8aefc 377-383,757-769
+  s_ca68dc0a484d8c::t_6e929324333dd5 1342
+  s_ca68dc0a484d8c::t_75756228dae264 1445-1446
+electron/hooks/runner.ts
+  s_ca68dc0a484d8c::t_73774b2d81f0f2 8-9,14,21,66-67,155-159,164-186,195-200,202,205,208,210-212,217-218,227-228,236-255,257-268,274,277,286-291
+  s_ca68dc0a484d8c::t_c18d76afcda48d 26-31,44-53,56,64-65,193-194,201,203-204,206-207,209,213-216,219-226,229-235,256,297-305
+src/components/chat/HookTrustIndicator.tsx
+  s_ca68dc0a484d8c::t_8566b589de7d4c 1-84,86-88
+  s_ca68dc0a484d8c::t_c2de477d5860cd 85
+electron/permission/reviewer/policy-prompt.ts
+  s_ca68dc0a484d8c::t_3e7e6b23717cbd 28-31
+electron/browser/element-crop.ts
+  s_ca68dc0a484d8c::t_948feaaf88f8db 1-71
+electron/goal/extension.ts
+  s_ca68dc0a484d8c::t_c1d18419b5a6cd 31-32,41,67,86,93,112,123,134
+electron/session-slot.ts
+  s_ca68dc0a484d8c::t_3c10202e94dcae 68-69
+tests/model/model-refresh-ipc.test.ts
+  s_ca68dc0a484d8c::t_5c2a3304e57a4f 1-72
+tests/session/pi-bridge.test.ts
+  s_ca68dc0a484d8c::t_584e99b0a6a734 118-122,147-151,235-252
+  s_ca68dc0a484d8c::t_4f821552fbfcc3 253-254
+electron/permission/policy.ts
+  s_ca68dc0a484d8c::t_f79ffa4655738f 28,478-479,491,493-497,499,597-598,634-644
+  s_ca68dc0a484d8c::t_ab78340d9bf94e 32,288
+tests/media/compact-media.test.ts
+  s_ca68dc0a484d8c::t_c2de477d5860cd 2
+  s_ca68dc0a484d8c::t_fd9dc9ebc92b3b 1,3-151
+electron/permission/rules.ts
+  s_ca68dc0a484d8c::t_b072df92cd3ed8 130,243-244,251
+  s_ca68dc0a484d8c::t_79f59c30bdd566 1-64,66-129,131-175,191-242,252-280
+  s_ca68dc0a484d8c::t_1278e456c5428c 245-247,249
+  s_ca68dc0a484d8c::t_a0af531507cef0 176-184,186-190,250
+  s_ca68dc0a484d8c::t_75756228dae264 65,248
+  s_ca68dc0a484d8c::t_3c6ea07810faaa 185
+src/types/pi.d.ts
+  s_ca68dc0a484d8c::t_bd55699caefdbc 1549-1559
+  s_ca68dc0a484d8c::t_cac8eb9c76dd92 855-890
+  s_ca68dc0a484d8c::t_ef50b1b61da4fe 1257-1258
+  s_ca68dc0a484d8c::t_2f668306d84eb1 22-34,1492,1495-1496,1498-1503,1521-1522
+  s_ca68dc0a484d8c::t_b4f77880d52ff3 836-837,846-851
+src/components/chat/PermissionApprovalPanel.tsx
+  s_ca68dc0a484d8c::t_4f4130344ca75b 1,109-113,118-122,132-139,284-294,296,311,321-330,332-338,340-342
+  s_ca68dc0a484d8c::t_75756228dae264 64,115,123-125
+  s_ca68dc0a484d8c::t_c6f3c65fe0892b 331,339
+tests/permission/rules-controller.test.ts
+  s_ca68dc0a484d8c::t_8ae637a0ba463a 1-231
+electron/browser/mcp-server.ts
+  s_ca68dc0a484d8c::t_d96dab2ae8ed64 70-71,76-77
+electron/permission/dangerous-command.ts
+  s_ca68dc0a484d8c::t_bade3f421fb126 142
+  s_ca68dc0a484d8c::t_f4f348842da08d 2-5
+  s_ca68dc0a484d8c::t_ab78340d9bf94e 441-444,597-599,629
+  s_ca68dc0a484d8c::t_5ae75d1fe41d19 1,6-141,143-440,445-596,600-628,630-900
+electron/permission/reviewer/context.ts
+  s_ca68dc0a484d8c::t_55a4b581ac97e2 12-13,90,96-103,118-127,156-158,161,166
+src/components/chat/ContextIndicator.tsx
+  s_ca68dc0a484d8c::t_72397eaba6908b 20-21
+  s_ca68dc0a484d8c::t_bab81b440463fc 19,40-46,53,111
+tests/goal/plan-mutual-exclusion.test.ts
+  s_ca68dc0a484d8c::t_db23c8efe4d334 1-25,29-172,174-179,181-213
+  s_ca68dc0a484d8c::t_ab78340d9bf94e 26-28,173,180
+electron/ipc/hook-ipc.ts
+  s_ca68dc0a484d8c::t_99feeceda148f3 8-12,35-58
+src/hooks/useEventBindings.ts
+  s_ca68dc0a484d8c::t_27f845491ddf90 105
+electron/ipc/types.ts
+  s_ca68dc0a484d8c::t_9c4db0cb44b80d 87-91
+electron/goal/controller.ts
+  s_ca68dc0a484d8c::t_e23e3551bfd378 72-76,184-198,200-201
+  s_ca68dc0a484d8c::t_b9ee5455f65d1d 212-213,262-263
+src/components/chat/ChatInput.tsx
+  s_ca68dc0a484d8c::t_a9991d6725c009 6,998
+tests/permission/reviewer-context.test.ts
+  s_ca68dc0a484d8c::t_3e4684ebc4b19b 70-106
+src/components/settings/AgentTab.tsx
+  s_ca68dc0a484d8c::t_0fb5ee0af541ce 11,340-344,373-376,494-497,506-521,623-650,652-688,690-695,697
+  s_ca68dc0a484d8c::t_75756228dae264 476,651,689,696,798
+  s_ca68dc0a484d8c::t_c715763de84c1b 698-699
+electron/ipc/model-ipc.ts
+  s_ca68dc0a484d8c::t_9b63e34d88aeb0 271-272,284,291
+electron/hooks/config.ts
+  s_ca68dc0a484d8c::t_f1fe362ffcd1ba 160-161
+  s_ca68dc0a484d8c::t_199b972dff20bb 89-90,100-110,126-158,167-168,180-182
+  s_ca68dc0a484d8c::t_c2de477d5860cd 117
+  s_ca68dc0a484d8c::t_2e036f563dd6ce 159
+electron/session-model-refresh.ts
+  s_ca68dc0a484d8c::t_0c384675764006 1-45
+src/components/settings/HooksTab.tsx
+  s_ca68dc0a484d8c::t_8f2277103adbd5 8-10,12-14,157-161,176-207,209-213,215-231,268-310,315-344,347-378
+  s_ca68dc0a484d8c::t_c2de477d5860cd 214,311-314,345-346
+  s_ca68dc0a484d8c::t_476cd3ddc24f23 11,441-460,540-542,548-553,577-579,676-719
+  s_ca68dc0a484d8c::t_83b41b7a969187 208
+  s_ca68dc0a484d8c::t_0e7947271c8731 379-380
+preload.ts
+  s_ca68dc0a484d8c::t_75756228dae264 241
+  s_ca68dc0a484d8c::t_f651fefbe24b30 343-354
+  s_ca68dc0a484d8c::t_2d17da3e2d7142 235-240
+AGENTS.md
+  s_ca68dc0a484d8c::t_b6a156b54fe4ac 38,59,85,222,340,345-346,349
+  s_ca68dc0a484d8c::t_e36bcc9ff748c3 351
+  s_ca68dc0a484d8c::t_6ba943db1dca1a 350
+  s_ca68dc0a484d8c::t_d2403cc853d7ec 57,84
+electron/permission/controller.ts
+  s_ca68dc0a484d8c::t_75756228dae264 152,741,841-842
+  s_ca68dc0a484d8c::t_7d9bf7758b9de0 20,22-23,74-82,143-144,150-151,153-161,164,629-636,683-686,724-726,742-745,747-749,752,771-773,777,785-786,789,792,796,835,847-853,863-866,868-890,896-898,904-920,922,955
+tests/hooks/runner.test.ts
+  s_ca68dc0a484d8c::t_75756228dae264 6,157,180,199,223
+  s_ca68dc0a484d8c::t_072ed9e90ebe0c 1-5,7-156,158-179,181-198,200-222,224-243
+tests/permission/dangerous-command.test.ts
+  s_ca68dc0a484d8c::t_3ecfc19aa710f3 1-119,121-202
+  s_ca68dc0a484d8c::t_6549230126753f 120
+tests/session/session-model-refresh.test.ts
+  s_ca68dc0a484d8c::t_c2de477d5860cd 17-22
+  s_ca68dc0a484d8c::t_9bcbd08fec3106 1-16,23-75
+electron/hooks/workspace-trust.ts
+  s_ca68dc0a484d8c::t_f640be0cbefe53 1-6,8-20,22-83,85-143,147-228,235-320,322-323,326,331-334,339-514,521-599
+  s_ca68dc0a484d8c::t_a1f56a1dd8f9a8 7,321,324-325,327-330,335-338
+  s_ca68dc0a484d8c::t_a2f0d4120a3aeb 21
+  s_ca68dc0a484d8c::t_c2de477d5860cd 84,144-146,229-234,515-520
+tests/hooks/workspace-trust.test.ts
+  s_ca68dc0a484d8c::t_75756228dae264 168-173
+  s_ca68dc0a484d8c::t_e3047a712bb58a 1-33,35-158,187-206,211-226,228-245,251-257
+  s_ca68dc0a484d8c::t_8d86d0e430c96e 159-167,174-186
+  s_ca68dc0a484d8c::t_c2de477d5860cd 34,207-210,227,246-250
+src/hooks/usePiEvent.ts
+  s_ca68dc0a484d8c::t_a7e761e4b389b7 85-90
+src/store/pi-store.ts
+  s_ca68dc0a484d8c::t_b30669f2bb7ee0 185-198
+  s_ca68dc0a484d8c::t_c8096f9da55aa1 301-302,1075-1081,1179
+  s_ca68dc0a484d8c::t_c75821d65355e4 1082-1083
+  s_ca68dc0a484d8c::t_e4c5e2ac4fb513 227
+tests/browser/controller.test.ts
+  s_ca68dc0a484d8c::t_c2de477d5860cd 175
+  s_ca68dc0a484d8c::t_2d1fc859c60ee8 102-120,125,167-174,176-200,377-379,382-396,404-405,410
+tests/browser/element-crop.test.ts
+  s_ca68dc0a484d8c::t_7e87807faa316d 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ffc0d23ce1a621e6720d5f3437aa9adabd1fa47",
+  "prompts": {},
+  "sessions": {
+    "s_ca68dc0a484d8c": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2990b-42a9-760e-b68a-9201af564453",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "lollipopnougat <ab2defg145@gmail.com>"
+    }
+  }
+}
