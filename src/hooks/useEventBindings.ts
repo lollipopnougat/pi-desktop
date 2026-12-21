@@ -102,7 +102,7 @@ export function useEventBindings() {
           setStats({
             tokens: stats.tokens || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
             cost: stats.cost || 0,
-            contextPercent: stats.contextUsage?.percent || 0
+            contextPercent: stats.contextUsage?.percent ?? null
           });
         }
       } catch {}

@@ -374,6 +374,13 @@ export const t = {
   permissionAllowSession: '本次会话允许',
   permissionAllowSessionDesc:
     '放行本次，且本次会话内同名工具自动通过；命中危险规则仍需确认（切换会话后恢复审批）',
+  permissionDenyReasonPlaceholder: '可选：填写拒绝原因，会转告模型（如：不要修改这个文件）',
+  permissionAllowRule: (target: string) => `始终允许 ${target}`,
+  permissionDenyRule: (target: string) => `始终拒绝 ${target}`,
+  permissionAllowRuleDesc: (target: string) =>
+    `始终允许 ${target}：写入持久化权限规则，后续同前缀调用不再询问（危险命令仍会审批；classifier-auto 下仍交模型判定）`,
+  permissionDenyRuleDesc: (target: string) =>
+    `始终拒绝 ${target}：写入持久化权限规则，后续命中该规则的调用直接阻断并告知模型`,
   permissionSessionAllowed: (tools: string) => `本会话已自动放行：${tools}（切换会话后恢复审批）`,
   permissionSessionRevoke: '恢复审批',
   permissionSessionRevokeDesc: '撤销「本次会话允许」状态，后续工具调用恢复逐次审批',
@@ -747,6 +754,19 @@ export const t = {
   permissionWhitelistSaved: '已保存，立即生效',
   permissionWhitelistSaveFailed: '保存失败',
   permissionWhitelistSave: '保存',
+  permissionRulesLabel: '持久化权限规则',
+  permissionRulesDesc:
+    '显式保存的 allow / deny 规则（~/.pi-desktop/permission-rules.json）。deny 规则除「允许所有指令」策略外最先拦截；allow 规则跳过审批，但不会绕过危险命令检测，也不在决策模型自动审批下短路模型判定',
+  permissionRulesEmpty: '暂无持久化规则',
+  permissionRuleActionAllow: '允许',
+  permissionRuleActionDeny: '拒绝',
+  permissionRuleToolPlaceholder: '工具名，如 bash',
+  permissionRulePatternPlaceholder: 'bash 前缀，如 npm run',
+  permissionRuleAdd: '添加',
+  permissionRuleDelete: '删除规则',
+  permissionRulesHint:
+    'bash 规则按命令前缀（token 序列）匹配：allow 规则要求复合命令的每个子命令都匹配且不含重定向/变量展开，deny 规则任一子命令匹配即命中；非 bash 工具只支持 pattern 为 *（匹配该工具全部调用）。保存后立即生效',
+  permissionRulesSaveFailed: '持久化权限规则保存失败',
 
   // 设置页 - 权限沙箱：决策模型自动审批（classifier-auto 策略）
   permissionClassifierAuto: '决策模型自动审批',
@@ -1319,7 +1339,7 @@ export const t = {
 
   // Footer
   cost: (n: number) => `$${n.toFixed(4)}`,
-  context: (n: number) => `上下文 ${n.toFixed(0)}%`,
+  context: (n: number | null | undefined) => (n == null ? '上下文 --' : `上下文 ${n.toFixed(0)}%`),
   /** 流式输出速率（token/s） */
   tokenRate: (n: number) => `↓ ${n.toFixed(1)} tok/s`,
   /** 本轮回复耗时（秒） */
@@ -1420,11 +1440,44 @@ export const t = {
     commandPlaceholder:
       'shell 命令，事件 JSON 经 stdin 传入，如：/usr/local/bin/git-ai checkpoint --stdin',
     timeoutLabel: '超时（秒）',
+    matcherLabel: '工具名匹配器',
+    matcherPlaceholder: 'bash|write|edit 或 ^read（留空/ * 匹配全部工具）',
+    matcherHint:
+      '仅 tool_call / tool_result 生效：留空或 * 匹配全部；| 分隔为精确工具名；其它按正则匹配。',
+    onErrorLabel: '执行失败时',
+    onErrorContinue: '仅记录，继续（fail-open）',
+    onErrorBlock: '阻止本次操作',
+    onErrorHint: 'spawn 失败、超时或非 0 退出码时的处理；仅对可阻止事件生效。',
+    asyncLabel: '后台异步执行',
+    asyncHint: '观察型事件不等待该钩子完成，不阻塞事件流程；阻止/改写事件会忽略此项。',
+    metaMatcher: (matcher: string) => `匹配 ${matcher}`,
+    metaOnErrorBlock: '失败即阻止',
+    metaAsync: '异步',
     enabledLabel: '启用',
     hookCount: (n: number) => `${n} 个钩子`,
     deleteConfirm: (name: string) => `确定删除钩子「${name}」？`,
     saveFailed: (msg: string) => `保存失败: ${msg}`,
-    invalidCommand: '命令不能为空'
+    invalidCommand: '命令不能为空',
+    // 项目级 hooks（信任模型）
+    workspaceTitle: '项目钩子',
+    workspaceDesc:
+      '项目级 hooks 存于 <项目>/.pi-desktop/hooks.json，默认不信任。打开工作区或启用钩子不会自动授权；逐条点击「信任」后只对该工作区的这条命令生效，修改命令/超时或入口脚本内容会使信任失效。未信任的钩子命中时会被跳过（会话照常继续）。',
+    workspaceEmpty: '当前没有工作区',
+    workspaceNoHooks: '该项目没有配置项目级钩子',
+    workspaceLoadFailed: '读取项目钩子状态失败',
+    workspaceTrust: '信任',
+    workspaceRetrust: '重新信任',
+    workspaceTrusted: '已信任',
+    workspaceUntrusted: '未信任',
+    workspaceChanged: '内容已变更',
+    workspaceUntrustable: '不可信任',
+    workspaceScriptBound: (script: string) => `内容绑定：${script}`,
+    workspaceTrustFailed: (msg: string) => `信任失败: ${msg}`,
+    workspaceTrustedToast: '已信任该钩子',
+    workspaceDisabled: '已禁用',
+    hookBadgeUntrusted: (n: number) => `${n} 个项目钩子未信任`,
+    hookBadgeUnread: (n: number) => `${n} 次未查看的未信任项目钩子命中`,
+    hookBadgeGoSettings: '打开设置 → 生命周期钩子'
   },
 
   memory: {

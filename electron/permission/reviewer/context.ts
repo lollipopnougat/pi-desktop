@@ -9,6 +9,8 @@
  *    其它条目按「从新到旧」装进预算，装不下就丢弃并打 `<truncated/>`。
  * 2. **不可信内容必须标注**：工具输出是被审对象之外的第三方内容（网页、文件、
  *    甚至恶意仓库里的 README），转录里一律带「不可信」标记，让策略里的证据分级能落地。
+ * 3. **ask 工具的回答是经过 host 验证的用户回答**：它不是第三方工具输出，必须与
+ *    普通工具结果区分开，按可信授权呈现（但作用域仅限其原始问题范围）。
  */
 import type { DangerousBashCheck } from '../policy';
 
@@ -85,10 +87,18 @@ function safeJson(value: unknown): string {
 }
 
 interface TranscriptEntry {
-  role: 'user' | 'assistant' | 'toolResult';
+  role: 'user' | 'assistant' | 'toolResult' | 'trustedAnswer';
   /** 展示用的前缀（role 标签 + 不可信标记） */
   label: string;
   text: string;
+}
+
+/** 每一行都加角色前缀，防止回答内容伪造出 user/assistant/tool 行 */
+function prefixTrustedAnswerLines(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => `用户回答> ${line}`)
+    .join('\n');
 }
 
 /** 消息 → 转录条目（丢弃空文本与未知角色） */
@@ -105,6 +115,16 @@ export function toTranscriptEntries(messages: readonly unknown[]): TranscriptEnt
       const name = typeof record.toolName === 'string' ? record.toolName : 'unknown';
       const failed = record.isError === true;
       text = clipWithMarker(text, MAX_MESSAGE_CHARS);
+      // ask 工具的结果是 host 亲自向用户收集并验证的回答，不是第三方工具输出。
+      // 失败的 ask 仍按工具结果处理（没有可信的用户回答）。
+      if (name === 'ask' && !failed) {
+        out.push({
+          role: 'trustedAnswer',
+          label: '[用户回答（ask 工具验证）· 可信 · 仅限原问题范围]',
+          text: prefixTrustedAnswerLines(text)
+        });
+        continue;
+      }
       out.push({
         role,
         label: `[工具 ${name}${failed ? ' 失败' : ''} · 不可信]`,
@@ -133,15 +153,17 @@ export function summarizeTranscript(messages: readonly unknown[]): string {
   const entries = toTranscriptEntries(messages);
   if (entries.length === 0) return '（本会话还没有任何对话内容）';
 
-  // 先按「user 全留 + 其它只留最近 N 条」筛选，保持原始顺序
+  // 先按「可信条目（user / ask 验证回答）全留 + 其它只留最近 N 条」筛选，保持原始顺序
+  const isTrustedEntry = (role: TranscriptEntry['role']) =>
+    role === 'user' || role === 'trustedAnswer';
   const otherIndices = entries
     .map((entry, index) => ({ entry, index }))
-    .filter((item) => item.entry.role !== 'user')
+    .filter((item) => !isTrustedEntry(item.entry.role))
     .slice(-MAX_OTHER_MESSAGES)
     .map((item) => item.index);
   const keep = new Set(otherIndices);
   for (let i = 0; i < entries.length; i += 1) {
-    if (entries[i].role === 'user') keep.add(i);
+    if (isTrustedEntry(entries[i].role)) keep.add(i);
   }
   const kept = entries.filter((_entry, index) => keep.has(index));
 

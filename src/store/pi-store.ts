@@ -182,6 +182,20 @@ export interface PermissionRequest {
   classifier?: ClassifierApprovalVerdict;
   /** reviewer-auto 策略回退人工时的原因（超时/未配模型/熔断/风险地板） */
   reviewerNote?: string;
+  /** 可一键写入持久化权限规则的命令前缀建议 */
+  ruleSuggestion?: PermissionRuleSuggestion;
+}
+
+export interface PermissionRuleSuggestion {
+  tool: string;
+  pattern: string;
+}
+
+export interface PermissionRule {
+  id: string;
+  tool: string;
+  pattern: string;
+  action: 'allow' | 'deny';
 }
 
 /** 「帮我审批」评审结论（主进程 pi:permissionReview 推送；只展示，不是审批入口） */
@@ -210,6 +224,7 @@ export interface DangerousBashCheck {
     | 'self-modify'
     | 'unknown';
   reason: string;
+  ruleId?: string;
 }
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'abandoned';
@@ -283,7 +298,8 @@ export interface SessionStats {
     total: number;
   };
   cost: number;
-  contextPercent: number;
+  /** 上下文占用百分比；容量未知或压缩后尚无可靠用量时为 null */
+  contextPercent: number | null;
 }
 
 /** 全局 Toast 提示 */
@@ -1056,8 +1072,15 @@ export const usePiStore = create<PiState>((set, get) => ({
     // 自动选中第一个可用模型，避免切换区停留在未知/占位。
     if (m.length === 0) return;
     const cur = get().model;
-    const curAvailable = !!cur && m.some((x) => x.provider === cur.provider && x.id === cur.id);
-    if (curAvailable) return;
+    const fresh = cur ? m.find((x) => x.provider === cur.provider && x.id === cur.id) : undefined;
+    // 同一模型只改了元数据（contextWindow/价格/输入能力等）：同步替换 store 里的模型对象，
+    // 不触发服务端切模型；后台会话侧由 PiBridge.resyncSessionModelMetadata 负责。
+    if (fresh) {
+      if (fresh !== cur) set({ model: fresh });
+      return;
+    }
+    // 当前模型为空、或不在新的可用模型列表中（如首次配 key、清除 key 后占位失效），
+    // 自动选中第一个可用模型，避免切换区停留在未知/占位。
     const first = m[0];
     const source = get();
     window.pi
@@ -1153,7 +1176,7 @@ export const usePiStore = create<PiState>((set, get) => ({
             stats: {
               tokens: s.tokens || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
               cost: s.cost || 0,
-              contextPercent: s.contextUsage?.percent || 0
+              contextPercent: s.contextUsage?.percent ?? null
             }
           });
         }

@@ -232,8 +232,13 @@ const piAPI = {
     minConfidence?: number;
     allowWriteInCwd?: boolean;
   }) => ipcRenderer.invoke('pi:setClassifierApprovalConfig', config),
-  permissionResponse: (id: string, decision: 'allow' | 'deny' | 'allow-session') =>
-    ipcRenderer.invoke('pi:permissionResponse', { id, decision }),
+  permissionResponse: (
+    id: string,
+    decision: 'allow' | 'deny' | 'allow-session' | 'allow-rule' | 'deny-rule',
+    denyReason?: string
+  ) => ipcRenderer.invoke('pi:permissionResponse', { id, decision, denyReason }),
+  getPermissionRules: () => ipcRenderer.invoke('pi:getPermissionRules'),
+  setPermissionRules: (rules: unknown[]) => ipcRenderer.invoke('pi:setPermissionRules', rules),
   getSessionAllowedTools: (): Promise<string[]> => ipcRenderer.invoke('pi:getSessionAllowedTools'),
   clearSessionAllowedTools: (): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('pi:clearSessionAllowedTools'),
@@ -335,6 +340,18 @@ const piAPI = {
   deleteHook: (id: string) => ipcRenderer.invoke('pi:deleteHook', id),
   setHookEnabled: (id: string, enabled: boolean) =>
     ipcRenderer.invoke('pi:setHookEnabled', id, enabled),
+  // 项目级 hooks 信任（<cwd>/.pi-desktop/hooks.json 默认不信任）
+  getWorkspaceHooks: (cwd: string) => ipcRenderer.invoke('pi:getWorkspaceHooks', cwd),
+  trustWorkspaceHook: (cwd: string, hookId: string) =>
+    ipcRenderer.invoke('pi:trustWorkspaceHook', cwd, hookId),
+  markHookNoticesRead: (cwd: string) => ipcRenderer.invoke('pi:markHookNoticesRead', cwd),
+  onHookUntrusted: (cb: (notice: any) => void) => {
+    const handler = (_e: unknown, notice: any) => cb(notice);
+    ipcRenderer.on('pi:hookUntrusted', handler);
+    return () => {
+      ipcRenderer.off('pi:hookUntrusted', handler);
+    };
+  },
 
   // === MCP ===
   getMcpConfig: () => ipcRenderer.invoke('pi:getMcpConfig'),

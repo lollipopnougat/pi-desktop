@@ -86,6 +86,8 @@ const HOOK_EVENTS: readonly HookEvent[] = [
   'thinking_level_select'
 ];
 
+export type HookFailurePolicy = 'continue' | 'block';
+
 export interface HookConfig {
   id: string;
   event: HookEvent;
@@ -95,13 +97,24 @@ export interface HookConfig {
   command: string;
   /** 超时秒数，超时杀进程且不阻塞 */
   timeoutSec: number;
+  /**
+   * 工具名匹配器（仅 tool_call / tool_result 生效）：
+   * - 空串 / `*`：匹配全部
+   * - 含 `|`：按 `|` 拆分的精确工具名列表（如 `bash|write|edit`）
+   * - 其它：正则表达式（对工具名做 unanchored 匹配）
+   */
+  matcher: string;
+  /** 钩子执行失败（spawn 失败/超时/非 0 退出码）时的策略；默认 continue（fail-open） */
+  onError: HookFailurePolicy;
+  /** 观察型事件是否后台执行（不等待完成，不阻塞事件流程）；阻止/改写事件忽略此字段 */
+  async: boolean;
   enabled: boolean;
 }
 
 export const DEFAULT_HOOK_TIMEOUT_SEC = 60;
 export const MAX_HOOK_TIMEOUT_SEC = 3600;
 
-const hooksPath = () => path.join(getAgentDir(), 'hooks.json');
+const hooksPath = () => process.env.PI_DESKTOP_HOOKS_PATH || path.join(getAgentDir(), 'hooks.json');
 
 /** 事件名归一化：旧别名 → SDK 名；非法 → null */
 function normalizeEvent(raw: unknown): HookEvent | null {
@@ -110,13 +123,49 @@ function normalizeEvent(raw: unknown): HookEvent | null {
   return (HOOK_EVENTS as readonly string[]).includes(aliased) ? (aliased as HookEvent) : null;
 }
 
-/** 归一化单条钩子（非法 → null） */
-function normalizeHook(raw: unknown): HookConfig | null {
+/** 校验匹配器语法：空 / * / 精确列表 / 合法正则 */
+export function isValidHookMatcher(matcher: string): boolean {
+  const trimmed = matcher.trim();
+  if (!trimmed || trimmed === '*') return true;
+  if (trimmed.includes('|')) {
+    const parts = trimmed.split('|');
+    return parts.length > 0 && parts.every((part) => part.trim().length > 0);
+  }
+  try {
+    new RegExp(trimmed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 工具名匹配器判定（空/* 全匹配；含 | 精确多选；否则正则；非法正则 fail-closed 不匹配） */
+export function matchesHookMatcher(matcher: string | undefined, toolName: string): boolean {
+  const trimmed = (matcher ?? '').trim();
+  if (!trimmed || trimmed === '*') return true;
+  if (trimmed.includes('|')) {
+    return trimmed
+      .split('|')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .includes(toolName);
+  }
+  try {
+    return new RegExp(trimmed).test(toolName);
+  } catch {
+    return false;
+  }
+}
+
+/** 归一化单条钩子（非法 → null）。项目级 hooks 文件也复用同一套校验。 */
+export function normalizeHook(raw: unknown): HookConfig | null {
   if (!raw || typeof raw !== 'object') return null;
   const h = raw as Record<string, unknown>;
   if (typeof h.command !== 'string' || !h.command.trim()) return null;
   const event = normalizeEvent(h.event);
   if (!event) return null;
+  const matcher = typeof h.matcher === 'string' ? h.matcher.trim() : '';
+  if (!isValidHookMatcher(matcher)) return null;
   const timeoutSec =
     typeof h.timeoutSec === 'number' && Number.isFinite(h.timeoutSec)
       ? Math.min(Math.max(Math.floor(h.timeoutSec), 1), MAX_HOOK_TIMEOUT_SEC)
@@ -128,6 +177,9 @@ function normalizeHook(raw: unknown): HookConfig | null {
     name: typeof h.name === 'string' && h.name.trim() ? h.name.trim() : command.split(/\s+/)[0],
     command,
     timeoutSec,
+    matcher,
+    onError: h.onError === 'block' ? 'block' : 'continue',
+    async: h.async === true,
     enabled: h.enabled !== false
   };
 }

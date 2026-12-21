@@ -84,4 +84,9 @@ export interface PiBridgeContext {
   resyncToolVisibility(slot?: SessionSlot): void;
   /** 切换 plan 模式（限制为只读工具集 / 恢复全部工具） */
   setPlanMode(enabled: boolean): void;
+  /**
+   * 供应商/模型元数据变更后，把所有已存在会话槽的当前模型对象热更新为 registry 里的新对象
+   * （contextWindow / 输入能力即时生效）。返回实际更新的槽数。
+   */
+  resyncSessionModelMetadata?(): number;
 }

@@ -115,7 +115,11 @@ function makeControllerStubs() {
     enterPlanning: vi.fn(),
     exitToIdle: vi.fn()
   };
-  const goal = { onSessionSwitch: vi.fn(), refreshGoalToolVisibility: vi.fn() };
+  const goal = {
+    onSessionSwitch: vi.fn(),
+    refreshGoalToolVisibility: vi.fn(),
+    pauseForPlan: vi.fn()
+  };
   const memory = { onSessionSwitch: vi.fn(), dispose: vi.fn(async () => {}) };
   const subagent = { dispose: vi.fn(async () => {}), onSessionSwitch: vi.fn() };
   const factories: SlotControllerFactories = {
@@ -140,7 +144,11 @@ function recordingFactories() {
     return value;
   };
   const factories: SlotControllerFactories = {
-    goal: make('goal', () => ({ onSessionSwitch: vi.fn(), refreshGoalToolVisibility: vi.fn() })),
+    goal: make('goal', () => ({
+      onSessionSwitch: vi.fn(),
+      refreshGoalToolVisibility: vi.fn(),
+      pauseForPlan: vi.fn()
+    })),
     plan: make('plan', () => ({
       onSessionSwitch: vi.fn(),
       cancelPending: vi.fn(),
@@ -222,6 +230,26 @@ describe('PiBridge runtime lifecycle', () => {
     expect(bridge.sessionFor().requireSession().sessionId).toBe('B');
     expect(bridge.cwd).toBe('/project/B');
     expect(mocks.setCwd).toHaveBeenLastCalledWith('/project/B');
+  });
+
+  it('setPlanMode enters plan first then pauses active goal in the main process', async () => {
+    const { bridge, plan, goal } = await makeBridge();
+    plan.enterPlanning.mockClear();
+    goal.pauseForPlan.mockClear();
+    goal.refreshGoalToolVisibility.mockClear();
+
+    bridge.setPlanMode(true);
+    expect(plan.enterPlanning).toHaveBeenCalledOnce();
+    expect(goal.pauseForPlan).toHaveBeenCalledOnce();
+    // 先切到 planning（工具白名单生效、isPlanActive 为真），再暂停 goal
+    expect(plan.enterPlanning.mock.invocationCallOrder[0]).toBeLessThan(
+      goal.pauseForPlan.mock.invocationCallOrder[0]
+    );
+
+    bridge.setPlanMode(false);
+    expect(plan.exitToIdle).toHaveBeenCalledOnce();
+    expect(goal.refreshGoalToolVisibility).toHaveBeenCalled();
+    expect(bridge.sessionHost().isPlanActive?.()).toBe(false);
   });
 
   it('binds session extensions on slot creation and after the runtime replaces the session', async () => {

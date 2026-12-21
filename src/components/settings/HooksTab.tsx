@@ -5,7 +5,13 @@ import ConfirmDialog from '../common/ConfirmDialog';
 import Dropdown from '../common/Dropdown';
 import { t } from '../../i18n/zh';
 import { usePiStore } from '../../store/pi-store';
-import type { HookConfig, HookEvent } from '../../types/pi';
+import type {
+  HookConfig,
+  HookEvent,
+  HookFailurePolicy,
+  WorkspaceHooksInfo,
+  WorkspaceHookStatus
+} from '../../types/pi';
 
 /**
  * 设置页 - 钩子 tab：
@@ -148,6 +154,11 @@ export default function HooksTab() {
     null
   );
   const [confirmDelete, setConfirmDelete] = useState<HookConfig | null>(null);
+  const cwd = usePiStore((s) => s.cwd);
+  const showToast = usePiStore((s) => s.showToast);
+  const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceHooksInfo | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [trustingId, setTrustingId] = useState<string | null>(null);
 
   useEffect(() => {
     load();
@@ -161,6 +172,62 @@ export default function HooksTab() {
       setHooks([]);
     }
   };
+
+  const loadWorkspace = async () => {
+    if (!cwd) {
+      setWorkspaceInfo(null);
+      return;
+    }
+    try {
+      const info = await window.pi.getWorkspaceHooks(cwd);
+      if (info && 'hooks' in (info as any)) {
+        setWorkspaceInfo(info as WorkspaceHooksInfo);
+        setWorkspaceError(null);
+      } else {
+        setWorkspaceInfo(null);
+        setWorkspaceError(t.hooks.workspaceLoadFailed);
+      }
+    } catch {
+      setWorkspaceInfo(null);
+      setWorkspaceError(t.hooks.workspaceLoadFailed);
+    }
+  };
+
+  useEffect(() => {
+    loadWorkspace();
+  }, [cwd]);
+
+  const trustHook = async (hook: HookConfig) => {
+    if (!cwd || trustingId) return;
+    setTrustingId(hook.id);
+    try {
+      const res = await window.pi.trustWorkspaceHook(cwd, hook.id);
+      if (!res.ok) throw new Error(res.error || t.hooks.workspaceLoadFailed);
+      showToast(t.hooks.workspaceTrustedToast, { variant: 'success' });
+      await loadWorkspace();
+      window.dispatchEvent(new Event('pi:hook-trust-changed'));
+    } catch (e: any) {
+      showToast(t.hooks.workspaceTrustFailed(String(e?.message || e)), { variant: 'error' });
+    } finally {
+      setTrustingId(null);
+    }
+  };
+
+  const workspaceStatusLabel = (state: WorkspaceHookStatus['trustState']): string =>
+    state === 'trusted'
+      ? t.hooks.workspaceTrusted
+      : state === 'changed'
+        ? t.hooks.workspaceChanged
+        : state === 'untrustable'
+          ? t.hooks.workspaceUntrustable
+          : t.hooks.workspaceUntrusted;
+
+  const workspaceStatusClass = (state: WorkspaceHookStatus['trustState']): string =>
+    state === 'trusted'
+      ? 'bg-od-green/15 text-od-green'
+      : state === 'changed' || state === 'untrustable'
+        ? 'bg-od-red/15 text-od-red'
+        : 'bg-od-yellow/15 text-od-yellow';
 
   const toggleEnabled = async (hook: HookConfig, enabled: boolean) => {
     // 乐观更新，失败回滚
@@ -196,6 +263,119 @@ export default function HooksTab() {
             <div className="text-xs leading-relaxed text-od-text-dim">{t.hooks.desc}</div>
           </div>
         </div>
+      </div>
+
+      {/* 项目级钩子（workspace trust） */}
+      <div className="mb-4">
+        <div className="mb-2 flex items-center gap-2 border-b border-od-border pb-1.5">
+          <span className="text-xs font-semibold text-od-text">{t.hooks.workspaceTitle}</span>
+          {workspaceInfo && workspaceInfo.hooks.length > 0 && (
+            <span className="text-xs text-od-text-dim">
+              {t.hooks.hookCount(workspaceInfo.hooks.length)}
+            </span>
+          )}
+        </div>
+        <div className="mb-2 rounded border border-od-border bg-od-bg-alt px-3 py-2.5">
+          <div className="flex items-start gap-2">
+            <Icon name="shield" className="mt-0.5 w-3 shrink-0 text-od-accent" />
+            <div className="min-w-0 text-xs leading-relaxed text-od-text-dim">
+              {t.hooks.workspaceDesc}
+              {cwd && (
+                <div className="mt-1 truncate font-mono text-od-text" title={cwd}>
+                  {cwd}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+        {!cwd ? (
+          <div className="px-3 py-2 text-xs text-od-text-dim/70">{t.hooks.workspaceEmpty}</div>
+        ) : workspaceError ? (
+          <div className="rounded border border-od-red/30 bg-od-red/10 px-3 py-2 text-xs text-od-red">
+            {workspaceError}
+          </div>
+        ) : workspaceInfo ? (
+          <div className="rounded border border-od-border bg-od-bg-alt">
+            {workspaceInfo.storeError && (
+              <div className="border-b border-od-border px-3 py-2 text-xs text-od-red">
+                {workspaceInfo.storeError}
+              </div>
+            )}
+            {workspaceInfo.hooks.length === 0 ? (
+              <div className="px-3 py-2 text-xs text-od-text-dim/70">
+                {t.hooks.workspaceNoHooks}
+              </div>
+            ) : (
+              <div className="divide-y divide-od-border">
+                {workspaceInfo.hooks.map((status) => (
+                  <div
+                    key={status.hook.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-sm text-od-text-bright">
+                          {status.hook.name}
+                        </span>
+                        <code className="shrink-0 rounded bg-od-bg px-1.5 py-0.5 font-mono text-xs text-od-text">
+                          {status.hook.event}
+                        </code>
+                        {!status.hook.enabled && (
+                          <span className="shrink-0 rounded bg-od-bg-hover px-1.5 py-0.5 text-xs text-od-text-dim">
+                            {t.hooks.workspaceDisabled}
+                          </span>
+                        )}
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${workspaceStatusClass(status.trustState)}`}
+                        >
+                          {workspaceStatusLabel(status.trustState)}
+                        </span>
+                      </div>
+                      <div
+                        className="truncate font-mono text-xs text-od-text-dim"
+                        title={status.hook.command}
+                      >
+                        {status.hook.command}
+                      </div>
+                      {status.scriptBound && status.scriptRel && (
+                        <div className="truncate text-xs text-od-text-dim">
+                          {t.hooks.workspaceScriptBound(status.scriptRel)}
+                        </div>
+                      )}
+                      {status.hint && <div className="text-xs text-od-text-dim">{status.hint}</div>}
+                      {status.error && <div className="text-xs text-od-red">{status.error}</div>}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {status.trustState === 'trusted' ? (
+                        <span className="flex items-center gap-1 text-xs text-od-green">
+                          <Icon name="shield" className="w-3" />
+                          {t.hooks.workspaceTrusted}
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => trustHook(status.hook)}
+                          disabled={status.trustState === 'untrustable' || trustingId !== null}
+                          className="rounded border border-od-border-light px-2 py-1 text-xs text-od-text transition-colors hover:bg-od-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+                          title={
+                            status.trustState === 'untrustable'
+                              ? status.error || t.hooks.workspaceUntrustable
+                              : undefined
+                          }
+                        >
+                          {trustingId === status.hook.id
+                            ? t.hooks.workspaceTrust
+                            : status.trustState === 'changed'
+                              ? t.hooks.workspaceRetrust
+                              : t.hooks.workspaceTrust}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {/* 按事件分组 */}
@@ -258,7 +438,26 @@ export default function HooksTab() {
                           className="flex items-center justify-between gap-3 px-3 py-2"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm text-od-text-bright">{hook.name}</div>
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className="truncate text-sm text-od-text-bright">
+                                {hook.name}
+                              </span>
+                              {hook.matcher && (
+                                <span className="rounded bg-od-bg-hover px-1.5 py-0.5 font-mono text-xs text-od-text-dim">
+                                  {t.hooks.metaMatcher(hook.matcher)}
+                                </span>
+                              )}
+                              {hook.onError === 'block' && (
+                                <span className="rounded bg-od-yellow/15 px-1.5 py-0.5 text-xs text-od-yellow">
+                                  {t.hooks.metaOnErrorBlock}
+                                </span>
+                              )}
+                              {hook.async && (
+                                <span className="rounded bg-od-accent/15 px-1.5 py-0.5 text-xs text-od-accent">
+                                  {t.hooks.metaAsync}
+                                </span>
+                              )}
+                            </div>
                             <div
                               className="truncate font-mono text-xs text-od-text-dim"
                               title={hook.command}
@@ -338,10 +537,19 @@ function HookEditModal({
   const [event, setEvent] = useState<HookEvent>(initial.event ?? 'tool_call');
   const [command, setCommand] = useState(initial.command ?? '');
   const [timeoutSec, setTimeoutSec] = useState<number>(initial.timeoutSec ?? 60);
+  const [matcher, setMatcher] = useState(initial.matcher ?? '');
+  const [onError, setOnError] = useState<HookFailurePolicy>(initial.onError ?? 'continue');
+  const [asyncHook, setAsyncHook] = useState(initial.async ?? false);
   const [enabled, setEnabled] = useState(initial.enabled ?? true);
   const [saving, setSaving] = useState(false);
   const showToast = usePiStore((state) => state.showToast);
   const [error, setError] = useState<string | null>(null);
+
+  const allEvents = GROUPS.flatMap((g) => g.events);
+  const currentMeta = allEvents.find((e) => e.event === event);
+  const supportsMatcher = event === 'tool_call' || event === 'tool_result';
+  const blockable = currentMeta?.blockable === true;
+  const observeOnly = !currentMeta?.blockable && !currentMeta?.transformable;
 
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
@@ -366,6 +574,9 @@ function HookEditModal({
         name: name.trim(),
         command: command.trim(),
         timeoutSec: Math.max(1, Math.floor(timeoutSec) || 60),
+        matcher: supportsMatcher ? matcher.trim() : '',
+        onError: blockable ? onError : 'continue',
+        async: observeOnly ? asyncHook : false,
         enabled
       });
       if (!res.ok) throw new Error(res.error);
@@ -462,6 +673,50 @@ function HookEditModal({
               className="w-full resize-none rounded border border-od-border-light bg-od-bg px-2.5 py-1.5 font-mono text-xs text-od-text-bright outline-none focus:border-od-accent"
             />
           </div>
+          {/* 工具名匹配器（仅工具事件） */}
+          {supportsMatcher && (
+            <div>
+              <label className="mb-1 block text-xs text-od-text">{t.hooks.matcherLabel}</label>
+              <input
+                value={matcher}
+                onChange={(e) => setMatcher(e.target.value)}
+                placeholder={t.hooks.matcherPlaceholder}
+                spellCheck={false}
+                className="w-full rounded border border-od-border-light bg-od-bg px-2.5 py-1.5 font-mono text-xs text-od-text-bright outline-none focus:border-od-accent"
+              />
+              <div className="mt-1 text-xs text-od-text-dim">{t.hooks.matcherHint}</div>
+            </div>
+          )}
+          {/* 逐钩子失败策略（仅可阻止事件） */}
+          {blockable && (
+            <div>
+              <label className="mb-1 block text-xs text-od-text">{t.hooks.onErrorLabel}</label>
+              <Dropdown
+                className="w-full"
+                fullWidth
+                value={onError}
+                onChange={(v) => setOnError(v as HookFailurePolicy)}
+                triggerClassName="flex w-full items-center justify-between gap-2 rounded border border-od-border-light bg-od-bg px-2 py-1.5 text-xs text-od-text-bright outline-none transition-colors hover:bg-od-bg-hover focus:border-od-accent"
+                panelWidth="w-full"
+                ariaLabel={t.hooks.onErrorLabel}
+                options={[
+                  { value: 'continue', label: t.hooks.onErrorContinue },
+                  { value: 'block', label: t.hooks.onErrorBlock }
+                ]}
+              />
+              <div className="mt-1 text-xs text-od-text-dim">{t.hooks.onErrorHint}</div>
+            </div>
+          )}
+          {/* 观察型事件后台异步执行 */}
+          {observeOnly && (
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-od-text">{t.hooks.asyncLabel}</span>
+                <Switch checked={asyncHook} onChange={setAsyncHook} />
+              </div>
+              <div className="mt-1 text-xs text-od-text-dim">{t.hooks.asyncHint}</div>
+            </div>
+          )}
           {/* 启用 */}
           <div className="flex items-center justify-between">
             <span className="text-xs text-od-text">{t.hooks.enabledLabel}</span>

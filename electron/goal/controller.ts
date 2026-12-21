@@ -69,6 +69,11 @@ export class GoalController {
     return this.runtime;
   }
 
+  /** 所服务的会话当前是否处于 plan 模式（宿主未实现时视为否） */
+  isPlanActive(): boolean {
+    return this.host.isPlanActive?.() === true;
+  }
+
   // ─── GoalRuntimeHost 实现 ───
 
   private getCurrentUsage() {
@@ -176,7 +181,24 @@ export class GoalController {
     this.refreshGoalToolVisibility();
   }
 
+  /**
+   * 进入 plan 模式时由 PiBridge.setPlanModeFor 调用：
+   * Goal 与 Plan 互斥且 Plan 优先，主进程直接暂停 active goal（不依赖渲染进程）。
+   */
+  pauseForPlan(): void {
+    const goal = this.runtime.goal;
+    if (!goal || goal.status !== 'active') return;
+    this.runtime.pauseGoal();
+    // 中止正在进行的 goal turn，避免它与 plan 探索争用同一会话
+    try {
+      this.host.current()?.abort();
+    } catch {}
+    this.refreshGoalToolVisibility();
+  }
+
   resumeGoal(): void {
+    // Goal 与 Plan 互斥：恢复目标前先退出 plan 模式（与 createGoal 对称）
+    if (this.isPlanActive()) this.host.setPlanMode(false);
     this.runtime.resumeGoal();
     this.refreshGoalToolVisibility();
     // 恢复后触发续跑,重新启动自治循环
@@ -187,6 +209,8 @@ export class GoalController {
   private triggerContinuation(): void {
     const rt = this.runtime;
     if (!rt.goal || rt.goal.status !== 'active') return;
+    // plan 模式期间不触发 goal 续跑（互斥，Plan 优先）
+    if (this.isPlanActive()) return;
     // 如果 agent 正在跑,不重复触发
     try {
       const session = this.host.current();
@@ -235,6 +259,8 @@ export class GoalController {
 
   /** 根据当前 goal 状态调整 goal 工具可见性(有 active goal 时可见,否则隐藏) */
   refreshGoalToolVisibility(): void {
+    // plan 模式管的工具白名单优先：planning/executing 期间不允许把 goal 工具加回激活集
+    if (this.isPlanActive()) return;
     try {
       const session = this.host.current();
       if (!session) return;

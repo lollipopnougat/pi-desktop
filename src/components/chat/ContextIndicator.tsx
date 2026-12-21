@@ -16,7 +16,9 @@ export default function ContextIndicator() {
   // stats 可能为 null（新会话未发消息、或 sessionFile 未就绪）
   // 此时显示 0 状态占位，而不是隐藏，让用户知道指示器存在
   const hasStats = !!stats;
-  const percent = hasStats ? Math.min(100, Math.max(0, stats!.contextPercent || 0)) : 0;
+  const rawPercent = hasStats ? stats!.contextPercent : null;
+  const percentKnown = rawPercent != null;
+  const percent = rawPercent == null ? 0 : Math.min(100, Math.max(0, rawPercent));
   const inputTokens = hasStats ? stats!.tokens.input || 0 : 0;
   const outputTokens = hasStats ? stats!.tokens.output || 0 : 0;
   const usedTokens = hasStats
@@ -35,14 +37,20 @@ export default function ContextIndicator() {
 
   // 占比颜色：< 50% 绿、< 80% 黄、>= 80% 红（跟随主题变量）
   const varRgb = (k: string) => `rgb(var(--od-${k}))`;
-  const color = percent >= 80 ? varRgb('red') : percent >= 50 ? varRgb('yellow') : varRgb('green');
+  const color = !percentKnown
+    ? varRgb('text-dim')
+    : percent >= 80
+      ? varRgb('red')
+      : percent >= 50
+        ? varRgb('yellow')
+        : varRgb('green');
 
   return (
     <>
       <button
         onClick={() => setDetailOpen(true)}
         className="flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-od-bg-hover"
-        title={`${t.contextUsage}: ${percent.toFixed(0)}% · ${t.contextDetailTitle}`}
+        title={`${t.contextUsage}: ${percentKnown ? `${percent.toFixed(0)}%` : '--'} · ${t.contextDetailTitle}`}
       >
         {/* 左侧：token 数 + 上下文大小 */}
         <div
@@ -100,7 +108,7 @@ export default function ContextIndicator() {
               fontWeight: 600
             }}
           >
-            {Math.round(percent)}
+            {percentKnown ? Math.round(percent) : '--'}
           </text>
         </svg>
       </button>

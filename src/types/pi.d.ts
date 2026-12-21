@@ -19,6 +19,19 @@ import type { ModelPreset } from './model-preset';
 import type { UsageStatistics, UsageStatisticsQuery } from './usage-statistics';
 import type { ShortcutMap } from '../lib/shortcuts';
 
+/** 持久化权限规则（~/.pi-desktop/permission-rules.json） */
+export interface PermissionRule {
+  id: string;
+  tool: string;
+  pattern: string;
+  action: 'allow' | 'deny';
+}
+
+export interface PermissionRuleSuggestion {
+  tool: string;
+  pattern: string;
+}
+
 /** 随消息发送的图片（等同 pi-ai 的 ImageContent） */
 export interface PromptImage {
   type: 'image';
@@ -820,6 +833,8 @@ export type HookEvent =
   | 'thinking_level_select';
 
 /** 生命周期钩子配置（~/.pi-desktop/hooks.json） */
+export type HookFailurePolicy = 'continue' | 'block';
+
 export interface HookConfig {
   id: string;
   event: HookEvent;
@@ -828,7 +843,49 @@ export interface HookConfig {
   command: string;
   /** 超时秒数 */
   timeoutSec: number;
+  /** 工具名匹配器（仅 tool_call/tool_result）：空/* 全部，a|b 精确列表，其它为正则 */
+  matcher: string;
+  /** 钩子执行失败（spawn 失败/超时/非 0 退出码）策略，默认 continue */
+  onError: HookFailurePolicy;
+  /** 观察型事件是否后台执行（不等待完成）；阻止/改写事件忽略 */
+  async: boolean;
   enabled: boolean;
+}
+
+export type WorkspaceHookTrustState = 'trusted' | 'untrusted' | 'changed' | 'untrustable';
+
+/** 项目级钩子（<cwd>/.pi-desktop/hooks.json）单条信任状态 */
+export interface WorkspaceHookStatus {
+  hook: HookConfig;
+  key: string;
+  digest: string;
+  /** 是否识别为直接调用 workspace 内的入口脚本（内容绑定） */
+  scriptBound: boolean;
+  scriptRel?: string;
+  scriptPath?: string;
+  /** 声明级信任的说明（不检查被调用的脚本） */
+  hint?: string;
+  error?: string;
+  trustState: WorkspaceHookTrustState;
+}
+
+export interface WorkspaceHooksInfo {
+  cwd: string;
+  workspaceIdentity: string;
+  hooks: WorkspaceHookStatus[];
+  /** 信任存储损坏等诊断信息（此时全部按未信任处理） */
+  storeError?: string;
+  unreadCount: number;
+}
+
+export interface HookUntrustedNotice {
+  cwd: string;
+  hookId: string;
+  hookName: string;
+  event: string;
+  reasonCode: 'untrusted' | 'digest_changed' | 'untrustable' | 'trust_store_corrupt';
+  reason: string;
+  timestamp: number;
 }
 
 /** MCP 服务器配置 */
@@ -1197,6 +1254,8 @@ interface DangerousBashCheck {
     | 'self-modify'
     | 'unknown';
   reason: string;
+  /** 结构化匹配器命中的规则 id（可选，正则规则为空） */
+  ruleId?: string;
 }
 
 /** ask 工具的用户回答 */
@@ -1430,11 +1489,18 @@ export interface PiAPI {
   ): Promise<{ ok: boolean; config?: ReviewerApprovalConfig; error?: string }>;
   /** 拉最近的评审结论（新的在前；切换会话/刷新后主动补一次） */
   getRecentPermissionReviews(): Promise<PermissionReviewNotice[]>;
-  /** 回传审批决策（allow-session = 本次会话内同名工具自动放行） */
+  /** 回传审批决策（allow-session = 本次会话内同名工具自动放行；allow-rule/deny-rule = 写入持久化规则） */
   permissionResponse(
     id: string,
-    decision: 'allow' | 'deny' | 'allow-session'
+    decision: 'allow' | 'deny' | 'allow-session' | 'allow-rule' | 'deny-rule',
+    denyReason?: string
   ): Promise<{ ok: boolean }>;
+  /** 查询持久化权限规则 */
+  getPermissionRules(): Promise<PermissionRule[]>;
+  /** 设置持久化权限规则（整表保存，主进程规范化） */
+  setPermissionRules(
+    rules: PermissionRule[]
+  ): Promise<{ ok: boolean; rules?: PermissionRule[]; error?: string }>;
   /** 查询本会话内已「本次会话允许」的工具名列表 */
   getSessionAllowedTools(): Promise<string[]>;
   /** 撤销「本次会话允许」状态（恢复逐次审批） */
@@ -1452,6 +1518,8 @@ export interface PiAPI {
         classifier?: ClassifierApprovalVerdict;
         /** reviewer-auto 策略回退人工时的原因（超时/未配模型/熔断/风险地板） */
         reviewerNote?: string;
+        /** 可一键写入持久化权限规则的命令前缀建议 */
+        ruleSuggestion?: PermissionRuleSuggestion;
       },
       identity: SessionIdentity
     ) => void
@@ -1478,6 +1546,17 @@ export interface PiAPI {
     id: string,
     enabled: boolean
   ): Promise<{ ok: boolean; hook?: HookConfig; error?: string }>;
+  /** 项目级 hooks（<cwd>/.pi-desktop/hooks.json）及逐条信任状态 */
+  getWorkspaceHooks(cwd: string): Promise<WorkspaceHooksInfo | null>;
+  /** 逐条信任项目钩子（记录 workspaceIdentity + digest；入口脚本缺失/不可读时拒绝） */
+  trustWorkspaceHook(
+    cwd: string,
+    hookId: string
+  ): Promise<{ ok: boolean; error?: string; status?: WorkspaceHookStatus }>;
+  /** 清空当前工作区未读的未信任钩子命中通知 */
+  markHookNoticesRead(cwd: string): Promise<{ ok: boolean }>;
+  /** 订阅未信任项目钩子被事件命中（输入框未读圆点） */
+  onHookUntrusted(cb: (notice: HookUntrustedNotice) => void): () => void;
   /** 可用视觉模型列表（已鉴权且支持图片输入） */
   getVisionModels(): Promise<VisionModelInfo[]>;
 

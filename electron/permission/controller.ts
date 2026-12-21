@@ -17,8 +17,10 @@
  *   reviewer-auto            → 每次起一个只读的评审员子会话（读对话转录 + 只读查证）判定：
  *                              allow→放行，deny→阻断；评审员不可用（超时/解析失败/未配模型/
  *                              命中风险地板/熔断）时按配置回退人工审批（默认）或拒绝
- *   ask-all / auto-safe      → 危险规则优先，其次会话授权，再检查 auto-safe 白名单
+ *   ask-all / auto-safe      → 危险规则优先，其次持久化 allow 规则、会话授权，再检查 auto-safe 白名单
  *   其余                     → 推送审批请求到渲染进程，等待用户允许/拒绝
+ *   （持久化 deny 规则在 allow-all 之外的所有策略中最先拦截；持久化 allow 规则
+ *    不绕过危险命令检测，也不在 classifier-auto 下短路模型判定）
  *
  * 安全不变量：
  * - fail-closed：闸门内部异常 → block（而非放行）
@@ -69,6 +71,15 @@ import {
   type ReviewerSessionLike
 } from './reviewer/session-pool';
 import type { ReviewerVerdict } from './reviewer/verdict';
+import {
+  appendPermissionRule,
+  describePermissionRule,
+  findMatchingPermissionRule,
+  readPermissionRules,
+  suggestPermissionRule,
+  type PermissionRule,
+  type PermissionRuleSuggestion
+} from './rules';
 import { describeArgs, logPermissionEvent, logToolEvent } from '../logs/channel-logs';
 
 /** 各策略在提示文案里的简短说明（拒绝理由/审批面板用） */
@@ -129,16 +140,28 @@ export interface PermissionRequest {
   classifier?: ClassifierVerdict;
   /** reviewer-auto 策略下回退人工时的原因（评审员不可用/超时/熔断/风险地板） */
   reviewerNote?: string;
+  /** 可一键写入持久化规则的命令前缀建议（「始终允许/始终拒绝」按钮用） */
+  ruleSuggestion?: PermissionRuleSuggestion;
 }
 
 /** 用户决策 */
 export type PermissionDecision = 'allow' | 'deny';
 
-/** 渲染进程回传的决策值（allow-session：本次会话内同名工具自动放行） */
-export type PermissionResponseValue = PermissionDecision | 'allow-session';
+/** 渲染进程回传的决策值（allow-session：本次会话内同名工具自动放行；allow-rule/deny-rule：写入持久化规则） */
+export type PermissionResponseValue =
+  PermissionDecision | 'allow-session' | 'allow-rule' | 'deny-rule';
+
+/** 审批结算结果 */
+interface PermissionOutcome {
+  decision: PermissionDecision;
+  /** 用户拒绝时填写的原因（会转告模型） */
+  denyReason?: string;
+  /** 命中持久化拒绝规则时的固定阻断理由（优先于普通拒绝文案） */
+  blockedByRule?: string;
+}
 
 interface PendingRequest {
-  resolve: (decision: PermissionDecision) => void;
+  resolve: (outcome: PermissionOutcome) => void;
   /** 推给渲染进程的请求原文：切回本会话时用它重推（replayPending） */
   request: PermissionRequest;
   /** 挂起请求对应的工具名（allow-session 决策时用于登记会话级放行） */
@@ -603,6 +626,14 @@ export class PermissionController {
         logGate('allow', 'policy-allow-all', {}, 'debug');
         return undefined;
       }
+      const permissionRules: PermissionRule[] = readPermissionRules();
+      const denyRule = findMatchingPermissionRule(permissionRules, 'deny', toolName, input);
+      if (denyRule) {
+        const reason = `该操作命中持久化拒绝规则（${describePermissionRule(denyRule)}）。不要尝试用其它方式、间接执行或绕过该规则；如需执行，请让用户在设置页修改持久化权限规则。`;
+        logGate('deny', 'persistent-deny-rule', { rule: denyRule });
+        return { block: true, reason };
+      }
+      const allowRule = findMatchingPermissionRule(permissionRules, 'allow', toolName, input);
       let classifier: ClassifierVerdict | undefined;
       // reviewer-auto 回退人工时带给面板的原因（超时/未配模型/熔断/风险地板）
       let reviewerNote: string | undefined;
@@ -649,6 +680,10 @@ export class PermissionController {
         // 不能因为「在白名单里」就放行。
         const danger = checkDangerousToolCall(toolName, input);
         if (!danger) {
+          if (allowRule) {
+            logGate('allow', 'persistent-allow-rule', { rule: allowRule });
+            return undefined;
+          }
           if (this.sessionAllowedTools.has(toolName)) {
             logGate('allow', 'session-allow');
             return undefined;
@@ -686,6 +721,9 @@ export class PermissionController {
         const danger = checkDangerousToolCall(toolName, input);
         if (danger) {
           logGate('ask', 'static-denylist', { danger });
+        } else if (allowRule) {
+          logGate('allow', 'persistent-allow-rule', { rule: allowRule });
+          return undefined;
         } else if (this.sessionAllowedTools.has(toolName)) {
           logGate('allow', 'session-allow');
           return undefined;
@@ -700,18 +738,18 @@ export class PermissionController {
 
       // ask-all / auto-safe 中的非安全调用 / classifier-auto 未放行 / reviewer-auto 回退
       // → 请求用户审批
-      const decision = await this.requestApproval(
-        toolName,
-        input,
-        signal,
-        classifier,
-        reviewerNote
+      const outcome = await this.requestApproval(toolName, input, signal, classifier, reviewerNote);
+      logGate(
+        outcome.decision === 'allow' ? 'allow' : 'deny',
+        outcome.blockedByRule ? 'user-deny-rule' : 'user',
+        outcome.denyReason ? { denyReason: outcome.denyReason } : {}
       );
-      logGate(decision === 'allow' ? 'allow' : 'deny', 'user');
-      if (decision === 'allow') return undefined;
+      if (outcome.decision === 'allow') return undefined;
+      if (outcome.blockedByRule) return { block: true, reason: outcome.blockedByRule };
+      const reasonNote = outcome.denyReason ? `用户给出的原因：${outcome.denyReason}。` : '';
       return {
         block: true,
-        reason: `用户拒绝了该操作（权限策略：${POLICY_SUMMARY[policy]}）。如需继续，请向用户说明或调整权限策略。`
+        reason: `用户拒绝了该操作（权限策略：${POLICY_SUMMARY[policy]}）。${reasonNote}如需继续，请向用户说明或调整权限策略。`
       };
     } catch (err) {
       // fail-closed：闸门异常 → 阻断而非放行
@@ -730,12 +768,13 @@ export class PermissionController {
     signal?: AbortSignal,
     classifier?: ClassifierVerdict,
     reviewerNote?: string
-  ): Promise<PermissionDecision> {
-    if (signal?.aborted) return Promise.resolve('deny');
-    return new Promise<PermissionDecision>((resolve) => {
+  ): Promise<PermissionOutcome> {
+    if (signal?.aborted) return Promise.resolve({ decision: 'deny' });
+    return new Promise<PermissionOutcome>((resolve) => {
       const id = randomUUID();
       // 人工审批请求附带危险提示。
       const danger = checkDangerousToolCall(toolName, input) ?? undefined;
+      const ruleSuggestion = suggestPermissionRule(toolName, input);
       const request: PermissionRequest = {
         id,
         toolName,
@@ -743,17 +782,18 @@ export class PermissionController {
         requestedAt: Date.now(),
         ...(danger ? { danger } : {}),
         ...(classifier ? { classifier } : {}),
-        ...(reviewerNote ? { reviewerNote } : {})
+        ...(reviewerNote ? { reviewerNote } : {}),
+        ...(ruleSuggestion.pattern ? { ruleSuggestion } : {})
       };
 
-      const settle = (decision: PermissionDecision) => {
+      const settle = (outcome: PermissionOutcome) => {
         this.pending.delete(id);
         cleanup();
-        resolve(decision);
+        resolve(outcome);
       };
 
       // abort（用户点停止）→ 视为拒绝
-      const onAbort = () => settle('deny');
+      const onAbort = () => settle({ decision: 'deny' });
       signal?.addEventListener('abort', onAbort, { once: true });
       const cleanup = () => {
         signal?.removeEventListener('abort', onAbort);
@@ -792,19 +832,25 @@ export class PermissionController {
           { phase: 'decision', id, tool: toolName, decision: 'deny', reason: 'no-window' },
           'warn'
         );
-        settle('deny');
+        settle({ decision: 'deny' });
         return;
       }
       // 走本槽的 host 推送：事件带本槽身份，渲染端按「焦点会话」过滤——后台槽的审批不会
       // 顶掉焦点会话的面板（侧栏 pendingApprovals 会亮），用户切过去时由 replayPending 重推。
       // 回传决策按请求 id 找回本槽（PiBridge.resolvePermissionRequest）。
-      if (!this.host.sendSessionEvent('pi:permissionRequest', request)) settle('deny');
+      if (!this.host.sendSessionEvent('pi:permissionRequest', request))
+        settle({ decision: 'deny' });
       // 挂起直至 pi:permissionResponse 或 abort
     });
   }
 
-  /** 渲染进程回传审批决策。模型审批中的 allow-session 降为单次许可。 */
-  resolvePermission(id: string, decision: unknown): boolean {
+  /**
+   * 渲染进程回传审批决策。
+   * - allow-session：本次会话内同名工具放行（模型审批中降为单次许可）
+   * - allow-rule / deny-rule：按请求里的规则建议写入持久化规则
+   * - deny 可附带拒绝原因，经闸门返回给模型
+   */
+  resolvePermission(id: string, decision: unknown, denyReason?: unknown): boolean {
     const pending = this.pending.get(id);
     if (!pending) {
       // 挂起请求已不在（会话切换清理 / 重复点击 / 陈旧 id）：记一行便于排查
@@ -814,23 +860,66 @@ export class PermissionController {
       );
       return false;
     }
+    const reason =
+      typeof denyReason === 'string' && denyReason.trim().length > 0
+        ? denyReason.trim().slice(0, 1000)
+        : undefined;
     const effectiveDecision =
-      decision === 'allow-session' && !pending.allowSession ? 'allow' : decision;
+      (decision === 'allow-session' || decision === 'allow-rule') && !pending.allowSession
+        ? 'allow'
+        : decision;
+    let savedRule: PermissionRule | null = null;
+    if (effectiveDecision === 'allow-rule') {
+      const suggestion = pending.request.ruleSuggestion;
+      if (suggestion) {
+        savedRule = appendPermissionRule({
+          tool: suggestion.tool,
+          pattern: suggestion.pattern,
+          action: 'allow'
+        });
+      }
+    } else if (effectiveDecision === 'deny-rule') {
+      const suggestion = pending.request.ruleSuggestion;
+      if (suggestion) {
+        savedRule = appendPermissionRule({
+          tool: suggestion.tool,
+          pattern: suggestion.pattern,
+          action: 'deny'
+        });
+      }
+    }
     logPermissionEvent({
       phase: 'decision',
       id,
       tool: pending.toolName,
       decision: String(effectiveDecision),
-      applied: true
+      applied: true,
+      ...(savedRule ? { rule: savedRule } : {}),
+      ...(reason ? { denyReason: reason } : {})
     });
     if (effectiveDecision === 'allow-session') {
       this.sessionAllowedTools.add(pending.toolName);
       // 人工放行也算进展：清零熔断计数，避免面板里连续点几次允许后仍被锁在人工
       this.consecutiveDenials = 0;
-      pending.resolve('allow');
+      pending.resolve({ decision: 'allow' });
+    } else if (effectiveDecision === 'allow-rule') {
+      this.consecutiveDenials = 0;
+      pending.resolve({ decision: 'allow' });
+    } else if (effectiveDecision === 'allow') {
+      this.consecutiveDenials = 0;
+      pending.resolve({ decision: 'allow' });
+    } else if (effectiveDecision === 'deny-rule') {
+      const label = savedRule
+        ? describePermissionRule(savedRule)
+        : pending.request.ruleSuggestion
+          ? describePermissionRule(pending.request.ruleSuggestion)
+          : '该操作';
+      pending.resolve({
+        decision: 'deny',
+        blockedByRule: `该操作已按用户选择加入持久化拒绝规则（${label}）。不要尝试用其它方式、间接执行或绕过该规则；如需执行，请让用户在设置页修改持久化权限规则。`
+      });
     } else {
-      if (effectiveDecision === 'allow') this.consecutiveDenials = 0;
-      pending.resolve(effectiveDecision === 'allow' ? 'allow' : 'deny');
+      pending.resolve({ decision: 'deny', ...(reason ? { denyReason: reason } : {}) });
     }
     return true;
   }
@@ -863,7 +952,7 @@ export class PermissionController {
   /** 会话切换/关闭时清空挂起请求与「本次会话允许」状态（挂起请求全部按拒绝结算） */
   clearPending(): void {
     for (const p of this.pending.values()) {
-      p.resolve('deny');
+      p.resolve({ decision: 'deny' });
     }
     this.pending.clear();
     this.sessionAllowedTools.clear();

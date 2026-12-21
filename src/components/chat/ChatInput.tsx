@@ -3,6 +3,7 @@ import { usePiStore, type AgentMode, type PermissionPolicy } from '../../store/p
 import { useShallow } from 'zustand/react/shallow';
 import ModelSelector from './ModelSelector';
 import ContextIndicator from './ContextIndicator';
+import HookTrustIndicator from './HookTrustIndicator';
 import AskUserPanel from './AskUserPanel';
 import PermissionApprovalPanel from './PermissionApprovalPanel';
 import PlanReviewPanel from '../plan/PlanReviewPanel';
@@ -994,6 +995,7 @@ export default function ChatInput() {
                 </>
               )}
             </div>
+            <HookTrustIndicator />
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
             {!compact && <ContextIndicator />}

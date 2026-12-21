@@ -67,12 +67,14 @@ const tools = [
   },
   {
     name: 'click',
-    description: '点击最近一次 snapshot 返回的元素 ref',
+    description:
+      '点击最近一次 snapshot 返回的元素 ref。引用失效时先重新 snapshot；点击后原标签 URL 未变化不代表失败（可能在新标签打开了页面），先用 tabs 观察再决定是否重试，不要重复点击同一目标',
     inputSchema: objectSchema({ tabId: tabIdProperty, ref: { type: 'string' } }, ['ref'])
   },
   {
     name: 'type',
-    description: '向最近一次 snapshot 返回的输入元素填写文本',
+    description:
+      '向最近一次 snapshot 返回的输入元素填写文本。引用失效或页面已跳转时先重新 snapshot，并确认当前标签后再重试',
     inputSchema: objectSchema(
       {
         tabId: tabIdProperty,

@@ -24,6 +24,7 @@ import {
 } from './traffic';
 import { BROWSER_BLANK_URL, isAllowedBrowserUrl, normalizeBrowserInput } from './url';
 import { buildCancelScript, buildPickerScript, type PickedElement } from './picker';
+import { computeElementCrop } from './element-crop';
 import type {
   BrowserPickResult,
   BrowserSnapshot,
@@ -43,6 +44,9 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const PICK_TIMEOUT_MS = 180_000;
 /** 元素截图的最长边：标注缩略图用不上原尺寸，省 token */
 const MAX_ELEMENT_IMAGE_WIDTH = 1_200;
+
+const STALE_REF_HINT =
+  '可能页面已跳转或操作打开了新标签：先用 tabs 查看全部标签（原标签 URL 未变化不代表点击失败），确认目标后再重新 snapshot 重试，避免重复触发同一操作';
 
 export function normalizeBrowserTabId(tabId: string): string {
   return tabId.startsWith('browser:') ? tabId.slice('browser:'.length) : tabId;
@@ -401,7 +405,7 @@ export class BrowserController {
     if (!picked) return { element: null };
     let image: { data: string; mimeType: string } | undefined;
     try {
-      image = await this.captureRect(tab, picked.clip);
+      image = await this.captureRect(tab, picked.clip, picked.viewport);
     } catch {
       image = undefined;
     }
@@ -423,29 +427,26 @@ export class BrowserController {
     }
   }
 
-  /** 元素矩形截图：capturePage(rect) 只回读该区域，比整页截图省一大截 token */
+  /**
+   * 元素矩形截图：先取整帧，再按「实际帧宽高 / 页面 CSS 视口宽高」比例在帧像素上裁剪。
+   *
+   * 不能直接把 CSS rect 乘 `getZoomFactor()` 交给 `capturePage(rect)`：Retina 2x、Windows
+   * 125%/150% 小数缩放、自由尺寸下 CSS 视口按 DIP 计但原生 surface 按宿主 backing scale 分配，
+   * 只乘页面 zoom 会在小数缩放下偏移/缺边。整帧里按比例裁也顺便避免分数像素边界问题。
+   */
   private async captureRect(
     tab: BrowserTab,
-    rect: { x: number; y: number; width: number; height: number }
+    clip: { x: number; y: number; width: number; height: number },
+    viewport: { width: number; height: number }
   ): Promise<{ data: string; mimeType: string }> {
-    if (rect.width < 1 || rect.height < 1) throw new Error('元素不在可视区域内，无法截图');
-    // capturePage 吃的是视图 DIP，而 rect 是页面 CSS 像素：缩放不为 1 时必须换算
-    const contents = tab.view.webContents as typeof tab.view.webContents & {
-      getZoomFactor?: () => number;
-    };
-    const zoom = typeof contents.getZoomFactor === 'function' ? contents.getZoomFactor() || 1 : 1;
-    const crop = {
-      x: Math.round(rect.x * zoom),
-      y: Math.round(rect.y * zoom),
-      width: Math.max(1, Math.round(rect.width * zoom)),
-      height: Math.max(1, Math.round(rect.height * zoom))
-    };
-    let image = await tab.view.webContents.capturePage(crop);
-    if (image.isEmpty()) {
-      // 与整页截图一样：刚显隐/首帧未合成时回读会空一次
-      await delay(CAPTURE_RETRY_DELAY_MS);
-      image = await tab.view.webContents.capturePage(crop);
+    const { image: frame, error } = await captureFrame(tab);
+    if (!frame) {
+      if (error) throw new Error(describeCaptureError(error));
+      throw new Error('元素截图是空图');
     }
+    const crop = computeElementCrop(clip, viewport, frame.getSize());
+    if (!crop) throw new Error('元素不在可视区域内，无法截图（clip_out_of_view）');
+    let image = frame.crop(crop);
     if (image.isEmpty()) throw new Error('元素截图是空图');
     const size = image.getSize();
     if (size.width > MAX_ELEMENT_IMAGE_WIDTH) {
@@ -482,7 +483,7 @@ export class BrowserController {
     const tab = this.resolveRef(tabId, ref);
     await tab.view.webContents.executeJavaScript(`(() => {
       const el = document.querySelector('[data-pi-browser-ref=${JSON.stringify(ref)}]');
-      if (!el) throw new Error('页面元素已失效，请重新获取 snapshot');
+      if (!el) throw new Error(${JSON.stringify(`页面元素已失效，请重新获取 snapshot（${STALE_REF_HINT}）`)});
       el.scrollIntoView({ block: 'center', inline: 'center' });
       el.focus();
       el.click();
@@ -493,7 +494,7 @@ export class BrowserController {
     const tab = this.resolveRef(tabId, ref);
     await tab.view.webContents.executeJavaScript(`(() => {
       const el = document.querySelector('[data-pi-browser-ref=${JSON.stringify(ref)}]');
-      if (!el) throw new Error('页面元素已失效，请重新获取 snapshot');
+      if (!el) throw new Error(${JSON.stringify(`页面元素已失效，请重新获取 snapshot（${STALE_REF_HINT}）`)});
       el.scrollIntoView({ block: 'center', inline: 'center' });
       el.focus();
       const text = ${JSON.stringify(text)};
@@ -676,6 +677,11 @@ export class BrowserController {
     wc.on('will-redirect', (event, url) => {
       if (!isAllowedBrowserUrl(url)) event.preventDefault();
     });
+    // beforeunload 的“离开此页？”确认框不阻塞自动化：直接允许卸载，
+    // 避免 Agent 的 navigate / 关闭标签被页面弹窗无限卡住。
+    wc.on('will-prevent-unload', (event) => {
+      event.preventDefault();
+    });
     wc.on('did-start-loading', () => {
       tab.loading = true;
       tab.error = undefined;
@@ -774,7 +780,9 @@ export class BrowserController {
 
   private resolveRef(tabId: string | undefined, ref: string): BrowserTab {
     const tab = this.resolveTab(tabId);
-    if (!tab.snapshotRefs.has(ref)) throw new Error('页面元素引用已失效，请重新获取 snapshot');
+    if (!tab.snapshotRefs.has(ref)) {
+      throw new Error(`页面元素引用已失效，请重新获取 snapshot（${STALE_REF_HINT}）`);
+    }
     return tab;
   }
 
