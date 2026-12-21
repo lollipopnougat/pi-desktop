@@ -9,6 +9,7 @@ import { CAPSULE_RESERVED_TOP } from './TodoProgressCapsule';
 import { getTodoProgress } from '../../utils/todo-progress';
 import ChatItemView from './ChatItemView';
 import SelectionAnnotateButton from './SelectionAnnotateButton';
+import ChatFindBar from './ChatFindBar';
 import StreamingTail from './StreamingTail';
 import PiWelcome from './PiWelcome';
 import TurnChangesCard from './TurnChangesCard';
@@ -33,7 +34,8 @@ const ChatTurnView = memo(function ChatTurnView({
   goalHistory,
   onUserNode,
   onTurnNode,
-  tail
+  tail,
+  editableLastUserTimestamp
 }: {
   turn: ChatTurn;
   sessionId: string | null;
@@ -42,6 +44,7 @@ const ChatTurnView = memo(function ChatTurnView({
   onTurnNode: (timestamp: number | undefined, el: HTMLDivElement | null) => void;
   /** 流式增量（仅最后一轮非 null），由父级算好传入以免把 state 传给所有轮次 */
   tail: ReactNode;
+  editableLastUserTimestamp?: number;
 }) {
   const userTimestamp = turn.userTimestamp;
   const setTurnRef = useCallback(
@@ -56,6 +59,7 @@ const ChatTurnView = memo(function ChatTurnView({
           item={item}
           goalHistory={goalHistory}
           onUserNode={onUserNode}
+          editableLastUserTimestamp={editableLastUserTimestamp}
         />
       ))}
       {tail}
@@ -101,6 +105,18 @@ const MessageList = memo(function MessageList({
   const tail = isStreaming ? (
     <StreamingTail state={state} sessionId={sessionId} onGrow={onStreamGrow} />
   ) : null;
+  // 最后一条用户消息（排除 goal 自动续跑注入）可编辑；流式期间禁止
+  const lastUserTimestamp = useMemo(() => {
+    if (isStreaming) return undefined;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i];
+      if (!message || message.role !== 'user') continue;
+      const content = extractText(message.content);
+      if (/<!-- goal-continuation: [\w:-]+ -->/.test(content)) continue;
+      return typeof message.timestamp === 'number' ? message.timestamp : undefined;
+    }
+    return undefined;
+  }, [messages, isStreaming]);
 
   return (
     <>
@@ -117,6 +133,7 @@ const MessageList = memo(function MessageList({
             onUserNode={onUserNode}
             onTurnNode={onTurnNode}
             tail={index === turns.length - 1 ? tail : null}
+            editableLastUserTimestamp={lastUserTimestamp}
           />
         ))}
         {isStreaming && turns.length === 0 && tail}
@@ -131,6 +148,8 @@ export default function ChatStream() {
   const isStreaming = usePiStore((s) => s.isStreaming);
   const sessionId = usePiStore((s) => s.sessionId);
   const showBookmarks = usePiStore((s) => s.showBookmarks);
+  const chatFindOpen = usePiStore((s) => s.chatFindOpen);
+  const setChatFindOpen = usePiStore((s) => s.setChatFindOpen);
   // 任务胶囊是浮在聊天区顶部的浮层（不占流），有胶囊时滚动区要自己让出顶部空间
   const hasTodoCapsule = usePiStore((s) => getTodoProgress(s.todoPhases) !== null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -279,6 +298,11 @@ export default function ChatStream() {
           onStreamGrow={handleStreamGrow}
         />
       </div>
+
+      {/* 对话内查找栏（Mod+F 打开） */}
+      {chatFindOpen && (
+        <ChatFindBar containerRef={scrollRef} onClose={() => setChatFindOpen(false)} />
+      )}
 
       {/* 左侧书签栏：按用户消息顺序/比例排列窄矩形 */}
       {showBookmarks && userMessages.length > 0 && (

@@ -408,6 +408,14 @@ export const t = {
   followUpSend: '排队后续消息',
   clearQueue: '清空队列',
   editQueuedMsg: '撤回到输入框编辑',
+  editMessage: '编辑消息',
+  editLastUserMessage: '编辑上一条消息',
+  editingUserMessageTitle: '正在编辑上一条消息',
+  editingUserMessageHint: '提交后将重写这条消息及其后的回复',
+  editingInComposer: '正在下方编辑',
+  editUserMessageCancel: '取消编辑',
+  editUserMessageRewinding: '正在回退到编辑点…',
+  editUserMessageNotFound: '未找到对应的用户消息，可能已被回退或切换分支',
   removeQueuedMsg: '删除这条消息',
   /* ==== 待发送消息分区（引导 / 排队各自成区，不混排） ==== */
   queueBlockTitle: '待发送消息',
@@ -626,7 +634,10 @@ export const t = {
   /** 动作 id → 展示名/说明（id 定义见 src/lib/shortcuts.ts，新增动作必须同步这里） */
   shortcutActionText: {
     'session.new': { label: '新建会话', desc: '在当前项目开始一个新会话' },
-    'session.search': { label: '搜索会话', desc: '按关键词搜索历史会话与项目' },
+    'session.search': {
+      label: '命令面板 / 搜索会话',
+      desc: '打开命令面板：搜索动作、会话、项目文件与斜杠命令'
+    },
     'session.back': { label: '后退到上一个会话', desc: '沿会话导航历史回退一步' },
     'session.forward': { label: '前进到下一个会话', desc: '沿会话导航历史前进一步' },
     'session.tree': { label: '切换会话树', desc: '打开或关闭当前会话的树状视图' },
@@ -639,6 +650,7 @@ export const t = {
     'view.todo': { label: '切换 TODO 面板', desc: '显示或隐藏待办清单浮层' },
     'view.settings': { label: '打开设置', desc: '打开或关闭设置页' },
     'view.theme': { label: '切换深浅色', desc: '在深色与浅色模式之间切换' },
+    'chat.find': { label: '对话内查找', desc: '在当前会话的聊天内容中查找文字' },
     'chat.focusInput': { label: '聚焦输入框', desc: '把光标移到聊天输入框' },
     'chat.stop': { label: '中止当前回合', desc: '停止正在进行的回复（goal 模式下暂停目标）' }
   },
@@ -1797,6 +1809,141 @@ export const t = {
     resultLabel: '结果',
     waitingOutput: '运行中,等待输出...',
     noToolCalls: '暂无工具调用'
+  },
+
+  // ===== 命令面板 =====
+  commandCenter: {
+    title: '命令面板',
+    placeholder: '搜索动作、设置、会话、文件或 / 命令…',
+    results: '命令面板结果',
+    noResults: '没有匹配的结果',
+    groupActions: '动作',
+    groupSettings: '设置',
+    groupCommands: '命令',
+    groupFiles: '文件',
+    groupSessions: '会话',
+    keyboardHint: '↑↓ 选择 · Enter 执行 · Esc 关闭',
+    closeHint: '支持搜索标题、路径与关键词',
+    newSession: '新建会话',
+    newSessionDesc: '在当前项目开始一个新对话',
+    searchSession: '搜索会话',
+    searchSessionDesc: '重新打开命令面板并输入关键词',
+    sessionTree: '切换会话树',
+    sessionTreeDesc: '查看当前会话的分支结构',
+    toggleSidebar: '切换会话列表',
+    toggleSidebarDesc: '显示或隐藏左侧会话栏',
+    toggleWorkspace: '切换右侧工作区',
+    toggleWorkspaceDesc: '显示或隐藏文件 / 浏览器 / 子 agent 面板',
+    maximizeWorkspace: '最大化右侧工作区',
+    maximizeWorkspaceDesc: '让右侧工作区占满聊天区域',
+    toggleTerminal: '切换终端面板',
+    toggleTerminalDesc: '显示或隐藏内置终端',
+    toggleTodo: '切换 TODO 面板',
+    toggleTodoDesc: '显示或隐藏待办清单',
+    toggleTheme: '切换深浅色',
+    toggleThemeDesc: '在深色与浅色模式之间切换',
+    findInChat: '对话内查找',
+    findInChatDesc: '在当前对话内容中查找并跳转',
+    focusInput: '聚焦输入框',
+    focusInputDesc: '把光标移到聊天输入框',
+    openSettings: '打开设置',
+    openSettingsDesc: '进入设置页',
+    openSettingsTab: (name: string) => `设置 · ${name}`,
+    settingsTabSubtitle: '打开设置页对应标签'
+  },
+
+  // ===== 代码评论 =====
+  codeComment: {
+    cardsTitle: (n: number) => `代码评论（${n}）`,
+    clearAll: '清空',
+    remove: '移除评论',
+    placeholder: '写下你的修改意见…',
+    missingText: '请先填写代码评论内容，或移除空的评论卡片',
+    addFromEditor: (range: string) => `评论选中代码 ${range}`,
+    addFromEditorShort: '评论选中代码',
+    addFromAssistant: '评论这段代码',
+    editorHint: '先在编辑器中选中代码，再点击右侧按钮或按 Ctrl/Cmd+Alt+M 添加评论',
+    assistantAdded: '已添加代码评论，请在输入框上方填写意见'
+  },
+
+  // ===== 对话内查找 =====
+  chatFind: {
+    placeholder: '在对话中查找…',
+    noResults: '无匹配',
+    count: (current: number, total: number) => `${current}/${total}`,
+    prev: '上一个匹配',
+    next: '下一个匹配',
+    close: '关闭查找',
+    open: '在对话中查找'
+  },
+
+  // ===== 输入框增强 =====
+  composer: {
+    plusMenu: '更多输入选项',
+    attach: '上传图片或文本文件',
+    longText: '长文本转附件',
+    longTextDesc: '把本次输入折叠为文本附件发送（发送后仍保留完整内容）',
+    historyPrev: '上一条历史输入',
+    historyNext: '下一条历史输入',
+    historyEmpty: '没有更早的输入了',
+    longTextTitle: '长文本附件',
+    longTextChars: (n: number) => `${n.toLocaleString()} 字符`,
+    longTextPrefix: '以下为折叠的长文本附件：',
+    longTextRemove: '移除长文本附件',
+    longTextTooShort: '内容较短，无需转为附件',
+    clear: '清空输入',
+    insertFileContext: '插入文件内容',
+    voiceUnavailable: '当前环境不支持语音输入'
+  },
+
+  // ===== 工作区标签增强 =====
+  workspaceTabs: {
+    reopenClosed: '重新打开关闭的标签',
+    reopenClosedTitle: (title: string) => `重新打开「${title}」`,
+    noClosedTabs: '没有已关闭的标签',
+    fullscreen: '全屏查看',
+    exitFullscreen: '退出全屏',
+    previewMode: '预览',
+    sourceMode: '源码',
+    previewBinaryUnsupported: '该文件类型暂不支持内嵌预览',
+    previewImageTooLarge: '图片过大，无法预览',
+    previewLoading: '正在加载预览…',
+    previewError: '预览失败',
+    dragTabHint: '拖拽以调整标签顺序'
+  },
+
+  // ===== 预览面板 =====
+  preview: {
+    markdown: 'Markdown 预览',
+    html: 'HTML 预览（沙箱）',
+    json: 'JSON 格式化',
+    image: '图片',
+    pdf: 'PDF 预览',
+    csv: '表格预览',
+    unsupported: '该类型不支持预览，已显示源码',
+    tooLarge: '文件过大，已跳过预览',
+    truncated: '文件超过 512KB，预览仅显示前 512KB 内容',
+    togglePreview: '切换预览/源码',
+    lineCount: (n: number) => `${n} 行`,
+    openFileAtLine: '打开文件并定位到该行'
+  },
+
+  // ===== 状态胶囊 =====
+  statusCapsule: {
+    label: '当前会话状态',
+    planPlanning: '计划中',
+    planExecuting: '执行计划中',
+    goalActive: '目标进行中',
+    goalPaused: '目标已暂停',
+    goalBlocked: '目标受阻',
+    todoProgress: (done: number, total: number) => `待办 ${done}/${total}`,
+    backgroundRunning: (n: number) => `后台任务 ${n}`,
+    subagentRunning: (n: number) => `子 agent ${n}`,
+    clickTodo: '打开 TODO 面板',
+    clickGoal: '查看目标',
+    clickBackgroundTasks: '打开后台任务面板',
+    clickSubagents: '打开子 agent 面板',
+    clickPlan: '查看计划'
   }
 };
 

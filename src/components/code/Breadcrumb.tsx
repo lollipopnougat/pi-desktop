@@ -23,6 +23,14 @@ interface BreadcrumbProps {
   mdPreview?: boolean;
   /** 切换 markdown 源码/预览 */
   onToggleMdPreview?: () => void;
+  /** 评论当前选中代码（仅文件编辑 tab 传入） */
+  onCommentSelection?: () => void;
+  /** 是否支持内嵌预览切换（json/csv/html） */
+  canPreview?: boolean;
+  /** 当前是否为预览模式 */
+  preview?: boolean;
+  /** 切换预览/源码 */
+  onTogglePreview?: () => void;
 }
 
 /**
@@ -36,7 +44,11 @@ export default function Breadcrumb({
   onFileOpen,
   isMarkdown,
   mdPreview,
-  onToggleMdPreview
+  onToggleMdPreview,
+  onCommentSelection,
+  canPreview,
+  preview,
+  onTogglePreview
 }: BreadcrumbProps) {
   const [openIdx, setOpenIdx] = useState<number | null>(null);
   const [openMenu, setOpenMenu] = useState(false);
@@ -168,6 +180,16 @@ export default function Breadcrumb({
 
       {/* 右侧工具区 */}
       <div className="flex shrink-0 items-center gap-1">
+        {onCommentSelection && (
+          <button
+            onClick={onCommentSelection}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-od-bg-hover hover:text-od-text-bright"
+            title={t.codeComment.addFromEditorShort}
+          >
+            <Icon name="comment" className="w-3" />
+            <span>{t.codeComment.addFromEditorShort}</span>
+          </button>
+        )}
         {/* markdown 源码/预览切换 */}
         {isMarkdown && (
           <button
@@ -176,6 +198,15 @@ export default function Breadcrumb({
             title={mdPreview ? t.viewSource : t.viewPreview}
           >
             {mdPreview ? t.viewSource : t.viewPreview}
+          </button>
+        )}
+        {!isMarkdown && canPreview && onTogglePreview && (
+          <button
+            onClick={onTogglePreview}
+            className="rounded px-1.5 py-0.5 hover:bg-od-bg-hover hover:text-od-text-bright"
+            title={preview ? t.viewSource : t.viewPreview}
+          >
+            {preview ? t.viewSource : t.viewPreview}
           </button>
         )}
 

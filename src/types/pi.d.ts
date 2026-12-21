@@ -1316,6 +1316,8 @@ export interface PiAPI {
   getTree(): Promise<SessionTreeResult | null>;
   getSessionEntry(entryId: string): Promise<any>;
   navigateTree(id: string, summarize?: boolean): Promise<void>;
+  /** 当前分支上是否找到对应 timestamp 的用户消息 entry（编辑上一条消息用） */
+  findUserMessageEntry(timestamp: number): Promise<string | null>;
   setSessionName(name: string): Promise<void>;
   exportHtml(path?: string): Promise<{ sessionFile: string; outputPath?: string } | null>;
 

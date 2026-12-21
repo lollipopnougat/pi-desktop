@@ -11,6 +11,7 @@ import type { PendingFileRequest } from '../types/shared';
 import { setStreamingMessage } from '../lib/streaming-message';
 import type { ElementAnnotation } from '../lib/element-annotations';
 import type { QuoteAnnotation } from '../lib/quote-annotations';
+import type { CodeComment } from '../lib/code-comments';
 import { scheduleSessionRefresh } from '../lib/session-refresh';
 import { isExtendedMonacoThemeId, type ExtendedMonacoThemeId } from '../lib/monaco-themes';
 import {
@@ -579,6 +580,9 @@ export interface PiState {
   setPermissionPolicy: (p: PermissionPolicy) => void;
   /** 注入聊天输入框文本（设置页“创建技能”等场景使用，ChatInput 消费后清空） */
   pendingChatInput: string | null;
+  /** 正在编辑的上一条用户消息（ChatInput 消费后填充；原位置显示「正在下方编辑」） */
+  pendingEditUserMessage: { timestamp: number; text: string } | null;
+  setPendingEditUserMessage: (v: { timestamp: number; text: string } | null) => void;
   setPendingChatInput: (v: string | null) => void;
   /**
    * 页面元素批注（浏览器「标记元素」→ 输入框上方的卡片，发送时并入提示词）。
@@ -598,6 +602,16 @@ export interface PiState {
   updateQuoteAnnotation: (id: string, comment: string) => void;
   removeQuoteAnnotation: (id: string) => void;
   clearQuoteAnnotations: () => void;
+  /** 代码行评论卡片（编辑器选中代码 / 助手代码块发起；切会话不重置） */
+  codeComments: CodeComment[];
+  addCodeComment: (comment: CodeComment) => void;
+  updateCodeComment: (id: string, comment: string) => void;
+  removeCodeComment: (id: string) => void;
+  clearCodeComments: () => void;
+  setCodeComments: (comments: CodeComment[]) => void;
+  /** 对话内查找栏是否展开（全局快捷键 chat.find 控制） */
+  chatFindOpen: boolean;
+  setChatFindOpen: (v: boolean) => void;
   setMcpStatusOpen: (v: boolean) => void;
   // === 键盘快捷键 ===
   /** 动作 id → 绑定串（空串 = 未分配）；持久化到 ui-config.json 的 shortcuts */
@@ -948,7 +962,8 @@ const initialState = {
   gitBranchVersion: 0,
   // 非持久化的瞬时 UI 状态
   shortcutCaptureId: null,
-  sessionSearchOpen: false
+  sessionSearchOpen: false,
+  chatFindOpen: false
 };
 
 const initialPreferences = {
@@ -1006,8 +1021,10 @@ const initialPreferences = {
   sessionAllowedTools: [],
   recentPermissionReviews: [],
   pendingChatInput: null,
+  pendingEditUserMessage: null,
   elementAnnotations: [],
   quoteAnnotations: [],
+  codeComments: [],
   mcpStatusOpen: false,
   goalSnapshot: null,
   subagentSnapshot: null,
@@ -1155,7 +1172,9 @@ export const usePiStore = create<PiState>((set, get) => ({
       // 同一 sessionId 重拉（初始化/目录切换）不受影响）
       sessionAllowedTools: !sameSession(s, info) ? [] : s.sessionAllowedTools,
       // 评审结论同样属于会话：切走后不应继续展示上一个会话的自动放行记录
-      recentPermissionReviews: !sameSession(s, info) ? [] : s.recentPermissionReviews
+      recentPermissionReviews: !sameSession(s, info) ? [] : s.recentPermissionReviews,
+      pendingEditUserMessage: !sameSession(s, info) ? null : s.pendingEditUserMessage,
+      chatFindOpen: !sameSession(s, info) ? false : s.chatFindOpen
     }));
   },
   setSessionLabel: (label: string | null) => set({ sessionLabel: label }),
@@ -1380,6 +1399,7 @@ export const usePiStore = create<PiState>((set, get) => ({
     window.pi.setPermissionPolicy(p).catch(() => {});
   },
   setPendingChatInput: (v) => set({ pendingChatInput: v }),
+  setPendingEditUserMessage: (v) => set({ pendingEditUserMessage: v }),
   addElementAnnotation: (annotation) =>
     set((s) => ({ elementAnnotations: [...s.elementAnnotations, annotation] })),
   updateElementAnnotation: (id, comment) =>
@@ -1402,6 +1422,16 @@ export const usePiStore = create<PiState>((set, get) => ({
   removeQuoteAnnotation: (id) =>
     set((s) => ({ quoteAnnotations: s.quoteAnnotations.filter((item) => item.id !== id) })),
   clearQuoteAnnotations: () => set({ quoteAnnotations: [] }),
+  addCodeComment: (comment) => set((s) => ({ codeComments: [...s.codeComments, comment] })),
+  updateCodeComment: (id, comment) =>
+    set((s) => ({
+      codeComments: s.codeComments.map((item) => (item.id === id ? { ...item, comment } : item))
+    })),
+  removeCodeComment: (id) =>
+    set((s) => ({ codeComments: s.codeComments.filter((item) => item.id !== id) })),
+  clearCodeComments: () => set({ codeComments: [] }),
+  setCodeComments: (codeComments) => set({ codeComments }),
+  setChatFindOpen: (v) => set({ chatFindOpen: v }),
   setMcpStatusOpen: (v) => set({ mcpStatusOpen: v }),
   // === 键盘快捷键 ===
   setSessionSearchOpen: (v) => set({ sessionSearchOpen: v }),

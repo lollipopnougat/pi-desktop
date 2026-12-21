@@ -286,6 +286,15 @@ Electron 主进程 (electron/)
 - 聊天侧：`src/components/chat/TurnChangesCard.tsx` 渲染在 `ChatTurnView` 末尾，流式期间（该轮有 `tail`）不显示，轮次结束后一次性出现；点文件名 → `setPendingFile({ mode: 'diff', change })`，点「审核」→ `{ mode: 'review', changes }`
 - 右侧：`RightWorkspace` 消费 `pendingFile`（`PendingFileRequest`，定义在 `src/types/shared.ts`），review 生成 `type: 'review'` 的 `CodeTab`（`changes` 字段），由 `src/components/code/ReviewPanel.tsx` 渲染；审核 tab 激活时隐去文件树（自带文件列表，否则 diff 被挤没）
 
+### 对话辅助（Command Center / 查找 / 评论 / 文件深链）
+
+- **Command Center**（`src/components/command/CommandCenter.tsx` + 纯函数 `src/lib/command-center.ts`）：`⌘K` 打开，由 store `sessionSearchOpen` 控制并挂在 `App`（避免被折叠的侧栏裁掉）；空查询展示常用动作 + 最近会话，非空查询按 动作 / 设置 / 命令 / 文件 / 会话 分组，文件索引通过 `window.pi.listFiles` 浅层扫描并限制条数
+- **对话内查找**（`ChatFindBar.tsx`）：用 DOM TreeWalker 收集消息文本节点 + CSS Custom Highlight API 高亮，跳过 `[data-chat-find-ui]` 等 UI 节点；容器变化用 MutationObserver 防抖重建，不直接改 React 渲染的 DOM
+- **代码评论**（`src/lib/code-comments.ts` + `CodeCommentCards.tsx` + `Markdown.tsx` + `RightWorkspace.tsx`）：评论锚定文件/行号/代码片段，发送时由 `withCodeCommentsPrompt` 拼到用户正文后；助手代码块按钮由 DOM 注入（`commentable` 仅用于助手回复），编辑器选区快捷键为 `Ctrl/Cmd+Alt+M`
+- **编辑上一条用户消息**：`electron/ipc/session-ipc.ts` 的 `pi:findUserMessageEntry` 按当前分支 leaf 回溯父链定位用户消息 entry；`ChatInput` 用 `navigateTree` 回退到该消息之前（`recordNav:false`）再以编辑文本发送，回退后待发附件清空完再回填编辑前草稿（`editStash`）
+- **文件深链与预览**：`src/lib/file-refs.ts` 的 `parseFileRef` 识别 `path:line(-line)`；`Markdown.tsx` 的 `renderCodespan` 输出 `code.md-file-ref` 并用事件委托 `setPendingFile({mode:'file',lineStart,lineEnd})`；`RightWorkspace` 用 `revealLineRange` 定位行区间；`FilePreview.tsx` 预览上限 `MAX_PREVIEW_CHARS=512*1024`，SVG 用 data URL `<img>` 渲染
+- **输入框增强**：长文本自动折叠为附件（阈值 500 字符）、按会话输入历史（`↑/↓` 在光标边界/历史浏览间切换）、`+` 菜单、上方 `StatusCapsule` 聚合 Plan/Goal/TODO/后台任务/子 agent 状态
+
 ## 环境与平台
 
 - 开发环境假设为 macOS（titleBarStyle: "hiddenInset"，带红绿灯），但代码需兼容 Windows/Linux

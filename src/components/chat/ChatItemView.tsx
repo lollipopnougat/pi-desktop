@@ -1,6 +1,6 @@
 import { memo, useCallback } from 'react';
 import type { ChatRenderItem } from './chat-items';
-import type { GoalEvent } from '../../store/pi-store';
+import { usePiStore, type GoalEvent } from '../../store/pi-store';
 import UserMessageContent from './messages/UserMessageContent';
 import AssistantMessage from './messages/AssistantMessage';
 import MessageActions from './MessageActions';
@@ -14,32 +14,52 @@ import { t } from '../../i18n/zh';
  * 父级只需保证传入的 props 引用稳定（item / goalHistory / onUserNode）。
  */
 
+/** 原位置显示「正在下方编辑」：独立订阅 store，避免选中状态变化让整条消息重渲染 */
+function EditingMarker({ timestamp }: { timestamp: number }) {
+  const editing = usePiStore((s) => s.pendingEditUserMessage?.timestamp === timestamp);
+  if (!editing) return null;
+  return (
+    <div className="mt-1 flex items-center gap-1 text-xs text-od-accent">
+      <span className="w-1.5 h-1.5 rounded-full bg-od-accent animate-pulse" />
+      {t.editingInComposer}
+    </div>
+  );
+}
+
 const UserItem = memo(function UserItem({
   item,
   goalHistory,
-  onUserNode
+  onUserNode,
+  editable
 }: {
   item: Extract<ChatRenderItem, { type: 'user' }>;
   goalHistory: GoalEvent[];
   onUserNode: (timestamp: number, el: HTMLDivElement | null) => void;
+  editable?: boolean;
 }) {
   const timestamp = item.message.timestamp ?? 0;
+  const text = extractText(item.message.content);
   // ref 回调用 useCallback 固定：行内箭头每次渲染都是新函数，会触发额外的 ref 解绑/绑定
   const setRef = useCallback(
     (el: HTMLDivElement | null) => onUserNode(timestamp, el),
     [timestamp, onUserNode]
   );
+  const handleEdit = useCallback(() => {
+    usePiStore.getState().setPendingEditUserMessage({ timestamp, text });
+  }, [timestamp, text]);
   const goalEvt = goalHistory.find((e) => Math.abs(timestamp - e.goalMessageTimestamp) < 5000);
   return (
     <div ref={setRef} className="mb-3 flex flex-col items-end">
       <div className="max-w-[80%] break-words rounded-2xl rounded-br-sm bg-od-accent/50 px-4 py-2.5 text-sm text-od-text-bright">
         <UserMessageContent content={item.message.content} />
       </div>
+      <EditingMarker timestamp={timestamp} />
       <MessageActions
         timestamp={timestamp}
-        copyText={extractText(item.message.content)}
+        copyText={text}
         align="right"
         badge={goalEvt ? t.goal.badgeSetGoal : undefined}
+        onEdit={editable ? handleEdit : undefined}
       />
     </div>
   );
@@ -88,10 +108,21 @@ function ChatItemView(props: {
   item: ChatRenderItem;
   goalHistory: GoalEvent[];
   onUserNode: (timestamp: number, el: HTMLDivElement | null) => void;
+  editableLastUserTimestamp?: number;
 }) {
-  const { item, goalHistory, onUserNode } = props;
+  const { item, goalHistory, onUserNode, editableLastUserTimestamp } = props;
   if (item.type === 'user') {
-    return <UserItem item={item} goalHistory={goalHistory} onUserNode={onUserNode} />;
+    return (
+      <UserItem
+        item={item}
+        goalHistory={goalHistory}
+        onUserNode={onUserNode}
+        editable={
+          editableLastUserTimestamp !== undefined &&
+          item.message.timestamp === editableLastUserTimestamp
+        }
+      />
+    );
   }
   if (item.type === 'assistant') {
     return <AssistantItem item={item} goalHistory={goalHistory} />;

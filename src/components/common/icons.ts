@@ -17,6 +17,7 @@ import {
   faXmark, // ✕ 关闭/删除
   faCircle, // ● 状态点
   faChevronDown, // ▼ ▾ 展开
+  faChevronUp, // ▴ 收起/上一个
   faChevronRight, // ▸ ▶ 折叠/右箭头
   faChevronLeft, // ◀ 左箭头(图片查看上一张)
   faCheck, // ✓ 成功
@@ -159,6 +160,7 @@ export const icons = {
 
   // 状态
   chevronDown: faChevronDown,
+  chevronUp: faChevronUp,
   chevronRight: faChevronRight,
   chevronLeft: faChevronLeft,
   check: faCheck,

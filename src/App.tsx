@@ -13,7 +13,7 @@ import ChatInput from './components/chat/ChatInput';
 import ChatHeader from './components/chat/ChatHeader';
 import Footer from './components/Footer';
 import SessionSidebar from './components/session/SessionSidebar';
-import SessionSearchModal from './components/session/SessionSearchModal';
+import CommandCenter from './components/command/CommandCenter';
 import SettingsPage from './components/SettingsPage';
 import RightWorkspace from './components/workspace/RightWorkspace';
 import WorkspacePanel from './components/workspace/WorkspacePanel';
@@ -328,9 +328,9 @@ export default function App() {
       {/* 会话搜索弹窗：挂在 App 而不是侧栏——侧栏折叠时宽度为 0 且 overflow-hidden，
           会把快捷键唤起（Mod+K）的弹窗连同侧栏一起裁掉 */}
       {sessionSearchOpen && (
-        <SessionSearchModal
+        <CommandCenter
           onClose={() => setSessionSearchOpen(false)}
-          onSelect={(session) => {
+          onSelectSession={(session) => {
             setSessionSearchOpen(false);
             if (session.path !== usePiStore.getState().sessionFile) {
               void transitionSession(

@@ -373,6 +373,32 @@ textarea::placeholder {
   color: rgb(var(--od-green));
   opacity: 1;
 }
+/* 助手代码块「评论这段代码」按钮：与复制按钮并排 */
+.md-comment-btn {
+  position: absolute;
+  top: 6px;
+  right: 2.75em;
+  display: flex;
+  width: 1.75em;
+  height: 1.75em;
+  border: none;
+  border-radius: 4px;
+  background: rgb(var(--od-overlay-soft) / 0.06);
+  color: rgb(var(--od-text-dim));
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.md-body pre.md-code-block:hover .md-comment-btn {
+  opacity: 1;
+}
+.md-comment-btn:hover {
+  background: rgb(var(--od-overlay-soft) / 0.12);
+  color: rgb(var(--od-text));
+}
 .md-btn-icon {
   margin-top: 0.2em;
   margin-left: 0.12em;
@@ -472,4 +498,14 @@ html[data-theme$=':light'] [data-statistics-tab] input[type='date'] {
   .workspace-panel-anim {
     transition: none;
   }
+}
+
+/* ===== 对话内查找的高亮（CSS Custom Highlight API） ===== */
+::highlight(chat-find) {
+  background-color: rgba(250, 204, 21, 0.3);
+  color: inherit;
+}
+::highlight(chat-find-current) {
+  background-color: rgba(249, 115, 22, 0.65);
+  color: inherit;
 }

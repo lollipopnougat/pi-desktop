@@ -60,6 +60,8 @@ const piAPI = {
   getSessionEntry: (entryId: string) => ipcRenderer.invoke('pi:getSessionEntry', entryId),
   navigateTree: (id: string, summarize?: boolean) =>
     ipcRenderer.invoke('pi:navigateTree', id, summarize),
+  findUserMessageEntry: (timestamp: number) =>
+    ipcRenderer.invoke('pi:findUserMessageEntry', timestamp),
   setSessionName: (name: string) => ipcRenderer.invoke('pi:setSessionName', name),
   exportHtml: (path?: string) => ipcRenderer.invoke('pi:exportHtml', path),
 

@@ -7,6 +7,25 @@ import ReviewPanel from '../code/ReviewPanel';
 import ResizeHandle from '../common/ResizeHandle';
 import Markdown from '../common/Markdown';
 import BrowserContent from './BrowserContent';
+import FilePreview from './FilePreview';
+
+/** 打开文件后按 file:line 深链定位行范围并高亮 */
+function revealLineRange(editor: any, lineStart?: number, lineEnd?: number): void {
+  if (!editor || !lineStart) return;
+  const model = editor.getModel?.();
+  if (!model) return;
+  const maxLine = model.getLineCount();
+  const start = Math.min(Math.max(1, lineStart), maxLine);
+  const end = Math.min(Math.max(start, lineEnd ?? start), maxLine);
+  editor.setSelection({
+    startLineNumber: start,
+    startColumn: 1,
+    endLineNumber: end,
+    endColumn: model.getLineMaxColumn(end)
+  });
+  editor.revealLineInCenter(start);
+  editor.focus();
+}
 import MemoryWorkspace from './MemoryWorkspace';
 import BackgroundTaskPanel from '../background-tasks/BackgroundTaskPanel';
 import type { IconName } from '../common/icons';
@@ -19,6 +38,7 @@ import { t } from '../../i18n/zh';
 import type { CodeTab } from '../../types/shared';
 import { changeSignature, shortHash } from '../../lib/turn-changes';
 import { resolveTurnFileDiff } from '../../lib/turn-diff';
+import { createCodeComment } from '../../lib/code-comments';
 import {
   onOpenWorkspaceBackgroundTasks,
   onOpenWorkspaceMemory,
@@ -72,6 +92,8 @@ export default function RightWorkspace() {
   const [fileFilter, setFileFilter] = useState('');
   const [treeCollapsed, setTreeCollapsed] = useState(false);
   const [mdPreviewMap, setMdPreviewMap] = useState<Record<string, boolean>>({});
+  const [filePreviewMap, setFilePreviewMap] = useState<Record<string, boolean>>({});
+  const [closedTabs, setClosedTabs] = useState<CodeTab[]>([]);
   const cwd = usePiStore((state) => state.cwd);
   const toolExecutions = usePiStore((state) => state.toolExecutions);
   const messages = usePiStore((state) => state.messages);
@@ -91,6 +113,9 @@ export default function RightWorkspace() {
   const activeTabIdRef = useRef(activeTabId);
   const processingRef = useRef(false);
   const browserStateEventVersionRef = useRef(0);
+  const editorRef = useRef<any>(null);
+  const commentSelectionRef = useRef<() => void>(() => {});
+  const dragTabIdRef = useRef<string | null>(null);
 
   const selectTabId = useCallback((tabId: string | null) => {
     activeTabIdRef.current = tabId;
@@ -174,12 +199,22 @@ export default function RightWorkspace() {
   }, [selectTabId, setRightPanelOpen, syncBrowserTabs]);
 
   const handleFileOpen = useCallback(
-    async (filePath: string) => {
+    async (filePath: string, lineStart?: number, lineEnd?: number) => {
       const existing = codeTabsRef.current.find(
         (tab) => tab.type === 'file' && tab.filePath === filePath
       );
       if (existing) {
+        if (lineStart !== undefined) {
+          setCodeTabs((previous) =>
+            previous.map((tab) =>
+              tab.id === existing.id ? { ...tab, lineStart, lineEnd: lineEnd ?? lineStart } : tab
+            )
+          );
+        }
         selectTabId(existing.id);
+        if (lineStart !== undefined && activeTabIdRef.current === existing.id) {
+          revealLineRange(editorRef.current, lineStart, lineEnd);
+        }
         return;
       }
       try {
@@ -189,7 +224,9 @@ export default function RightWorkspace() {
           type: 'file',
           title: (await window.pi.baseName(filePath)) || filePath,
           filePath,
-          content
+          content,
+          lineStart,
+          lineEnd: lineEnd ?? lineStart
         };
         setCodeTabs((previous) => [...previous, newTab]);
         selectTabId(newTab.id);
@@ -205,7 +242,7 @@ export default function RightWorkspace() {
     processingRef.current = true;
     setPendingFile(null);
     if (pendingFile.mode === 'file') {
-      handleFileOpen(pendingFile.path).finally(() => {
+      handleFileOpen(pendingFile.path, pendingFile.lineStart, pendingFile.lineEnd).finally(() => {
         releaseProcessing();
       });
       return;
@@ -378,10 +415,70 @@ export default function RightWorkspace() {
       setAuxTabKinds((previous) => previous.filter((kind) => kind !== tab.type));
     } else {
       setCodeTabs((previous) => previous.filter((item) => item.id !== tab.id));
+      if (tab.type === 'file' || tab.type === 'diff' || tab.type === 'review') {
+        setClosedTabs((previous) => [...previous, tab as CodeTab].slice(-10));
+      }
     }
     // 关掉最后一个标签后右侧面板没有内容可看：顺手收起（否则留一块空面板）
     if (nextTabs.length === 0) setRightPanelOpen(false);
   };
+
+  const reopenClosedTab = () => {
+    setClosedTabs((previous) => {
+      const last = previous[previous.length - 1];
+      if (!last) return previous;
+      setCodeTabs((tabs) => (tabs.some((item) => item.id === last.id) ? tabs : [...tabs, last]));
+      setRightPanelOpen(true);
+      selectTabId(last.id);
+      return previous.slice(0, -1);
+    });
+  };
+
+  const reorderCodeTabs = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+    setCodeTabs((previous) => {
+      const from = previous.findIndex((item) => item.id === sourceId);
+      const to = previous.findIndex((item) => item.id === targetId);
+      if (from < 0 || to < 0) return previous;
+      const next = [...previous];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      codeTabsRef.current = next;
+      return next;
+    });
+  };
+
+  const activeCodeTabForComment = codeTabs.find((tab) => tab.id === activeTabId) || null;
+  const commentSelection = useCallback(() => {
+    const editor = editorRef.current;
+    const tab = activeCodeTabForComment;
+    if (!editor || !tab || tab.type !== 'file' || !tab.filePath) return;
+    const selection = editor.getSelection();
+    const model = editor.getModel();
+    if (!selection || !model || selection.isEmpty()) {
+      showToast(t.codeComment.editorHint, { variant: 'info' });
+      return;
+    }
+    const code = model.getValueInRange(selection);
+    const startLine = model.getPositionAt(selection.getStartOffset()).lineNumber;
+    const endLine = model.getPositionAt(selection.getEndOffset()).lineNumber;
+    const comment = createCodeComment({
+      filePath: tab.filePath,
+      language: detectLanguage(tab.filePath),
+      startLine,
+      endLine,
+      code,
+      source: 'editor'
+    });
+    if (!comment) return;
+    const state = usePiStore.getState();
+    state.addCodeComment(comment);
+    state.showToast(t.codeComment.assistantAdded, { variant: 'success' });
+  }, [activeCodeTabForComment, showToast]);
+
+  useEffect(() => {
+    commentSelectionRef.current = commentSelection;
+  }, [commentSelection]);
 
   const openBrowser = async () => {
     try {
@@ -455,6 +552,20 @@ export default function RightWorkspace() {
   const isMarkdown =
     activeCodeTab?.type === 'file' && /\.(md|markdown)$/i.test(activeCodeTab.filePath || '');
   const mdPreview = activeCodeTab ? (mdPreviewMap[activeCodeTab.id] ?? true) : true;
+  const isFilePreviewable =
+    activeCodeTab?.type === 'file' &&
+    /\.(json|csv|tsv|html?|svg)$/i.test(activeCodeTab.filePath || '');
+  const filePreview = activeCodeTab ? (filePreviewMap[activeCodeTab.id] ?? false) : false;
+
+  // file:line 深链：切换到带行范围的 tab / 同一 tab 的新行范围时定位
+  useEffect(() => {
+    if (activeCodeTab?.type !== 'file' || !activeCodeTab.lineStart) return;
+    const timer = setTimeout(() => {
+      revealLineRange(editorRef.current, activeCodeTab.lineStart, activeCodeTab.lineEnd);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeCodeTab?.id, activeCodeTab?.lineStart, activeCodeTab?.lineEnd, activeCodeTab?.type]);
+
   // 审核 tab 自带文件列表，再叠一层文件树会把 diff 挤没（默认面板宽度只有几百 px）
   // 记忆标签自带双栏卡片布局，不叠文件树
   const showFileTree =
@@ -467,6 +578,24 @@ export default function RightWorkspace() {
           {tabs.map((tab) => (
             <div
               key={tab.id}
+              draggable={tab.type === 'file' || tab.type === 'diff' || tab.type === 'review'}
+              onDragStart={(event) => {
+                dragTabIdRef.current = tab.id;
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', tab.id);
+              }}
+              onDragOver={(event) => {
+                if (dragTabIdRef.current) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const sourceId = dragTabIdRef.current || event.dataTransfer.getData('text/plain');
+                dragTabIdRef.current = null;
+                if (sourceId) reorderCodeTabs(sourceId, tab.id);
+              }}
+              onDragEnd={() => {
+                dragTabIdRef.current = null;
+              }}
               className={`group flex max-w-44 shrink-0 cursor-pointer items-center gap-1 border-r border-od-border px-2 text-xs ${
                 activeTabId === tab.id
                   ? 'bg-od-bg-dark text-od-text-bright'
@@ -505,6 +634,22 @@ export default function RightWorkspace() {
           ))}
         </div>
         <div className="flex shrink-0 items-center gap-0.5 px-1">
+          {closedTabs.length > 0 && (
+            <button
+              type="button"
+              onClick={reopenClosedTab}
+              className="flex h-6 w-6 items-center justify-center rounded text-od-text-dim hover:bg-od-bg-hover hover:text-od-text-bright"
+              title={
+                closedTabs.length > 0
+                  ? t.workspaceTabs.reopenClosedTitle(
+                      closedTabs[closedTabs.length - 1]?.title || ''
+                    )
+                  : t.workspaceTabs.reopenClosed
+              }
+            >
+              <Icon name="restore" className="w-3" />
+            </button>
+          )}
           {browserEnabled && (
             <button
               type="button"
@@ -533,7 +678,9 @@ export default function RightWorkspace() {
             className={`flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-od-bg-hover hover:text-od-text-bright ${
               rightPanelMaximized ? 'text-od-text-bright' : 'text-od-text-dim'
             }`}
-            title={rightPanelMaximized ? t.workspaceRestore : t.workspaceMaximize}
+            title={
+              rightPanelMaximized ? t.workspaceTabs.exitFullscreen : t.workspaceTabs.fullscreen
+            }
           >
             <Icon name={rightPanelMaximized ? 'restore' : 'expand'} className="w-3" />
           </button>
@@ -554,6 +701,21 @@ export default function RightWorkspace() {
                 [activeCodeTab.id]: !mdPreview
               }))
             }
+            onCommentSelection={
+              activeCodeTab.type === 'file' &&
+              !(isMarkdown && mdPreview) &&
+              !(isFilePreviewable && filePreview)
+                ? commentSelection
+                : undefined
+            }
+            canPreview={isFilePreviewable}
+            preview={filePreview}
+            onTogglePreview={() =>
+              setFilePreviewMap((previous) => ({
+                ...previous,
+                [activeCodeTab.id]: !filePreview
+              }))
+            }
           />
         )}
 
@@ -564,15 +726,33 @@ export default function RightWorkspace() {
               <Markdown content={activeCodeTab.content || ''} />
             </div>
           )}
-          {activeCodeTab?.type === 'file' && !(isMarkdown && mdPreview) && (
-            <Editor
-              path={activeCodeTab.filePath}
-              value={activeCodeTab.content}
-              language={detectLanguage(activeCodeTab.filePath)}
-              theme={monacoTheme}
-              options={{ ...monacoOptions, readOnly: true, scrollBeyondLastLine: false }}
+          {activeCodeTab?.type === 'file' && isFilePreviewable && filePreview && (
+            <FilePreview
+              filePath={activeCodeTab.filePath || ''}
+              content={activeCodeTab.content || ''}
             />
           )}
+          {activeCodeTab?.type === 'file' &&
+            !(isMarkdown && mdPreview) &&
+            !(isFilePreviewable && filePreview) && (
+              <Editor
+                path={activeCodeTab.filePath}
+                value={activeCodeTab.content}
+                language={detectLanguage(activeCodeTab.filePath)}
+                theme={monacoTheme}
+                options={{ ...monacoOptions, readOnly: true, scrollBeyondLastLine: false }}
+                onMount={(editor, monaco) => {
+                  editorRef.current = editor;
+                  if (activeCodeTab.lineStart) {
+                    revealLineRange(editor, activeCodeTab.lineStart, activeCodeTab.lineEnd);
+                  }
+                  editor.addCommand(
+                    monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyM,
+                    () => commentSelectionRef.current()
+                  );
+                }}
+              />
+            )}
           {activeCodeTab?.type === 'diff' && (
             <DiffViewer
               filePath={activeCodeTab.filePath}
