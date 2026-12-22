@@ -1926,24 +1926,6 @@ export const t = {
     togglePreview: '切换预览/源码',
     lineCount: (n: number) => `${n} 行`,
     openFileAtLine: '打开文件并定位到该行'
-  },
-
-  // ===== 状态胶囊 =====
-  statusCapsule: {
-    label: '当前会话状态',
-    planPlanning: '计划中',
-    planExecuting: '执行计划中',
-    goalActive: '目标进行中',
-    goalPaused: '目标已暂停',
-    goalBlocked: '目标受阻',
-    todoProgress: (done: number, total: number) => `待办 ${done}/${total}`,
-    backgroundRunning: (n: number) => `后台任务 ${n}`,
-    subagentRunning: (n: number) => `子 agent ${n}`,
-    clickTodo: '打开 TODO 面板',
-    clickGoal: '查看目标',
-    clickBackgroundTasks: '打开后台任务面板',
-    clickSubagents: '打开子 agent 面板',
-    clickPlan: '查看计划'
   }
 };
 

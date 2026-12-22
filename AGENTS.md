@@ -293,7 +293,7 @@ Electron 主进程 (electron/)
 - **代码评论**（`src/lib/code-comments.ts` + `CodeCommentCards.tsx` + `Markdown.tsx` + `RightWorkspace.tsx`）：评论锚定文件/行号/代码片段，发送时由 `withCodeCommentsPrompt` 拼到用户正文后；助手代码块按钮由 DOM 注入（`commentable` 仅用于助手回复），编辑器选区快捷键为 `Ctrl/Cmd+Alt+M`
 - **编辑上一条用户消息**：`electron/ipc/session-ipc.ts` 的 `pi:findUserMessageEntry` 按当前分支 leaf 回溯父链定位用户消息 entry；`ChatInput` 用 `navigateTree` 回退到该消息之前（`recordNav:false`）再以编辑文本发送，回退后待发附件清空完再回填编辑前草稿（`editStash`）
 - **文件深链与预览**：`src/lib/file-refs.ts` 的 `parseFileRef` 识别 `path:line(-line)`；`Markdown.tsx` 的 `renderCodespan` 输出 `code.md-file-ref` 并用事件委托 `setPendingFile({mode:'file',lineStart,lineEnd})`；`RightWorkspace` 用 `revealLineRange` 定位行区间；`FilePreview.tsx` 预览上限 `MAX_PREVIEW_CHARS=512*1024`，SVG 用 data URL `<img>` 渲染
-- **输入框增强**：长文本自动折叠为附件（阈值 500 字符）、按会话输入历史（`↑/↓` 在光标边界/历史浏览间切换）、`+` 菜单、上方 `StatusCapsule` 聚合 Plan/Goal/TODO/后台任务/子 agent 状态
+- **输入框增强**：长文本自动折叠为附件（阈值 500 字符）、按会话输入历史（`↑/↓` 在光标边界/历史浏览间切换）、`+` 菜单
 
 ## 环境与平台
 

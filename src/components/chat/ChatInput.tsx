@@ -12,7 +12,6 @@ import QueueChips from './QueueChips';
 import ElementAnnotationCards from './ElementAnnotationCards';
 import QuoteAnnotationCards from './QuoteAnnotationCards';
 import CodeCommentCards from './CodeCommentCards';
-import StatusCapsule from './StatusCapsule';
 import { annotationImages, withAnnotationPrompt } from '../../lib/element-annotations';
 import { withQuotePrompt } from '../../lib/quote-annotations';
 import { codeCommentsMissingText, withCodeCommentsPrompt } from '../../lib/code-comments';
@@ -1115,9 +1114,6 @@ export default function ChatInput() {
           </button>
         </div>
       )}
-
-      {/* 状态胶囊：计划阶段/目标/TODO/后台任务/子 agent 汇总 */}
-      <StatusCapsule />
 
       {/* Goal 状态条（流式时隐藏） */}
       <GoalBar />
