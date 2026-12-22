@@ -1,0 +1,28 @@
+README.md
+  s_ca68dc0a484d8c::t_0ee4e400206725 17
+AGENTS.md
+  s_ca68dc0a484d8c::t_0ee4e400206725 296
+package.json
+  h_cc604c9bda8355 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8bc592294c7fafd2a05bae7f5f0fd18c9007080a",
+  "prompts": {},
+  "humans": {
+    "h_cc604c9bda8355": {
+      "author": "lollipopnougat <ab2defg145@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_ca68dc0a484d8c": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2990b-42a9-760e-b68a-9201af564453",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "lollipopnougat <ab2defg145@gmail.com>"
+    }
+  }
+}
