@@ -1,0 +1,132 @@
+src/hooks/useMention.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 20,91-92,94,99,207
+electron/permission/reviewer/git-evidence.ts
+  s_ca68dc0a484d8c::t_d2b3d020bbaa9a 1-52
+tests/file-history/extension.test.ts
+  s_ca68dc0a484d8c::t_a90f7de5aed184 1-23,32,41-57,68-73
+  s_ca68dc0a484d8c::t_5cf2ffff08e25b 24-31,33-40,58-67
+tests/permission/reviewer-structure.test.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 1-45
+electron/ipc/mcp-ipc.ts
+  s_ca68dc0a484d8c::t_ddc9fb73492209 38-39,66-67,87-88
+tests/context-usage.test.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 9-13,37-43
+  s_ca68dc0a484d8c::t_a90f7de5aed184 1-8,14-36,44-55
+src/components/chat/ContextDetailModal.tsx
+  s_ca68dc0a484d8c::t_81bc0666f346f4 190-222,257,287-293,299,306-307,312-313,316-372
+src/components/settings/AgentTab.tsx
+  s_ca68dc0a484d8c::t_81bc0666f346f4 1014,1018-1019,1029,1035-1046,1131-1153
+src/hooks/useEventBindings.ts
+  s_ca68dc0a484d8c::t_2718dda16c95c1 7,102
+src/hooks/usePiEvent.ts
+  s_ca68dc0a484d8c::t_f1b80b5b13cfca 59-65
+electron/permission/controller.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 65-66,244-245,429-433,510-518,523-525,579-585,592-598,904-910,1001
+electron/pi-bridge.ts
+  s_ca68dc0a484d8c::t_71d2aee5cf310c 85-86,952-955
+  s_ca68dc0a484d8c::t_33b4de4c853230 29,87,956-958,1454
+  s_ca68dc0a484d8c::t_f1b80b5b13cfca 88,1193-1208,1230-1233
+  s_ca68dc0a484d8c::t_2f0c19e233f944 28,1453
+src/components/chat/ContextIndicator.tsx
+  s_ca68dc0a484d8c::t_07405789de5364 24-28,37,39-40,43,45,49-69,75,91
+tests/compaction/extension.test.ts
+  s_ca68dc0a484d8c::t_5cf2ffff08e25b 7-10,22-28
+  s_ca68dc0a484d8c::t_a90f7de5aed184 1-6,11-21,29-79
+electron/permission/reviewer/context.ts
+  s_ca68dc0a484d8c::t_33e0f27320305d 25-28,40-49,56-66,76-81,135-216,232-233,235-243,338-342,345-361,371-373
+src/components/chat/MentionDropdown.tsx
+  s_ca68dc0a484d8c::t_81bc0666f346f4 15,20-43,49,54,60-64,71,82-87,90-92
+electron/file-history/extension.ts
+  s_ca68dc0a484d8c::t_5cf2ffff08e25b 1-297
+src/components/chat/ChatItemView.tsx
+  s_ca68dc0a484d8c::t_b1101227d6cc4b 76
+electron/ipc/composer-ipc.ts
+  s_ca68dc0a484d8c::t_16deab41d6a423 1-26,28-129
+  s_ca68dc0a484d8c::t_81bc0666f346f4 27
+src/components/GitBranchButton.tsx
+  s_ca68dc0a484d8c::t_81bc0666f346f4 348-351
+  s_ca68dc0a484d8c::t_97e9f449e669f3 5-6,38-43,97-98,129-196,310-347,352-380
+src/components/code/DiffViewer.tsx
+  s_ca68dc0a484d8c::t_70d0037df88dc2 1,66
+  s_ca68dc0a484d8c::t_91ca7dc578eb96 20-30,65,67-75,83
+src/types/pi.d.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 651-665,676,1376,1390,1394,1464-1484,1573-1610,1711,1715-1718
+src/components/workspace/RightWorkspace.tsx
+  s_ca68dc0a484d8c::t_91ca7dc578eb96 201-215,230-231,254,324,408-410
+  s_ca68dc0a484d8c::t_dbd70ec30d930b 40,308,311-316,323
+src/lib/turn-failure.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 6,70
+  s_ca68dc0a484d8c::t_aba342c6a448c9 1-5,7-69,71-137
+src/lib/turn-diff.worker.ts
+  s_ca68dc0a484d8c::t_0d296601e8fc52 1-36
+electron/mcp/manager.ts
+  s_ca68dc0a484d8c::t_b9b5102b76967f 30-31,124-200,230-231
+electron/auto-title.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 1-119
+src/components/chat/chat-items.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 3,44-45,54-57,94-118,196-208
+src/lib/turn-diff.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 24-39,50-51,53-92,94-129
+src/components/chat/TurnChangesCard.tsx
+  s_ca68dc0a484d8c::t_33b4de4c853230 58-59,63,78-101,113-119,121-122
+  s_ca68dc0a484d8c::t_2c5417eac36ac4 120
+src/components/code/ReviewPanel.tsx
+  s_ca68dc0a484d8c::t_dbd70ec30d930b 8,29
+electron/ipc/file-history-ipc.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 21-38,40
+  s_ca68dc0a484d8c::t_8d017897c86ca2 1-20,39,41
+electron/ipc/misc-ipc.ts
+  s_ca68dc0a484d8c::t_708ac3eb01b243 24,396-398,543,548
+  s_ca68dc0a484d8c::t_4d150f3e54edf4 411,516-521
+  s_ca68dc0a484d8c::t_bc06224791bf43 522
+electron/compaction/extension.ts
+  s_ca68dc0a484d8c::t_7dfc589ddc6357 1-245
+electron/permission/reviewer/policy-prompt.ts
+  s_ca68dc0a484d8c::t_192b21869ce6ce 34-35,62-63
+electron/ipc/git-ipc.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 12,19-20,24-38,40,132-197,199-237
+  s_ca68dc0a484d8c::t_56229e6efd5df0 198
+tests/auto-title.test.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 29-31
+  s_ca68dc0a484d8c::t_a90f7de5aed184 1-28,32-46
+src/components/chat/ChatInput.tsx
+  s_ca68dc0a484d8c::t_81bc0666f346f4 48-50,154-157,269,300,323-373,381-391,949-950,1039,1043-1056,1125-1156,1164-1195,1284-1285,1312
+  s_ca68dc0a484d8c::t_56229e6efd5df0 374-380
+AGENTS.md
+  s_ca68dc0a484d8c::t_5cf2ffff08e25b 38,50,60-64,91-92,187-215,366-374
+src/i18n/zh.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 209-211,223-246,325-337,339-340,514-523,559-565,997-1004,1959-1960
+README.md
+  s_ca68dc0a484d8c::t_81bc0666f346f4 17,22-24,29,44,47,69,93,117-118,128,228-230,285-302
+src/components/settings/McpTab.tsx
+  s_ca68dc0a484d8c::t_81bc0666f346f4 72,82-99
+electron/context-usage.ts
+  s_ca68dc0a484d8c::t_0908664e284266 1-156
+electron/interruption/extension.ts
+  s_ca68dc0a484d8c::t_71d2aee5cf310c 1-64
+preload.ts
+  s_ca68dc0a484d8c::t_81bc0666f346f4 122-123,209-213,282-288
+src/components/chat/TurnFailedCard.tsx
+  s_ca68dc0a484d8c::t_8edc90cfc1c9e9 1-50,53-62,64-106,108-144
+  s_ca68dc0a484d8c::t_81bc0666f346f4 51-52,63,107
+src/components/chat/ChatStream.tsx
+  s_ca68dc0a484d8c::t_81bc0666f346f4 16,55-106,109-131,133
+src/store/pi-store.ts
+  s_ca68dc0a484d8c::t_e56a84614081a1 304-349,1240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3dc214211d18071ac79ff17981fd73fbbf17d0a7",
+  "prompts": {},
+  "sessions": {
+    "s_ca68dc0a484d8c": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2990b-42a9-760e-b68a-9201af564453",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "lollipopnougat <ab2defg145@gmail.com>"
+    }
+  }
+}
