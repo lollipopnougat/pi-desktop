@@ -62,7 +62,8 @@ import {
   type ClassifierRuntime,
   type ClassifierVerdict
 } from './classifier-gate';
-import { buildReviewRequest } from './reviewer/context';
+import { buildReviewRequest, type ReviewHistoryEntry } from './reviewer/context';
+import { readGitStatusEvidence } from './reviewer/git-evidence';
 import { buildReviewerSystemPrompt, reviewerPromptHash } from './reviewer/policy-prompt';
 import { runReview } from './reviewer/review';
 import {
@@ -240,6 +241,8 @@ export class PermissionController {
   private consecutiveDenials = 0;
   /** 最近的评审结论（供面板在切换会话/刷新后主动拉取） */
   private recentReviews: PermissionReviewNotice[] = [];
+  /** 本会话的评审/人工审批历史（新的在前，喂给评审员做一致性参考） */
+  private reviewHistory: ReviewHistoryEntry[] = [];
 
   constructor(piBridge: PiBridge, host: SessionHost) {
     this.piBridge = piBridge;
@@ -423,6 +426,11 @@ export class PermissionController {
     this.host.sendSessionEvent('pi:permissionReview', notice);
   }
 
+  /** 记录一条评审/审批历史（新的在前，最多 16 条，避免 prompt 无限增长） */
+  private recordReviewHistory(entry: Omit<ReviewHistoryEntry, 'at'>): void {
+    this.reviewHistory = [{ ...entry, at: Date.now() }, ...this.reviewHistory].slice(0, 16);
+  }
+
   /**
    * reviewer-auto：起一个只读的评审员子会话判定这次工具调用。
    *
@@ -499,11 +507,22 @@ export class PermissionController {
     const config = this.reviewerConfig;
     const cwd = this.host.cwd();
     const readOnlyTools = config.readOnlyTools !== false;
+    const commandText =
+      toolName === 'bash' && input && typeof (input as any).command === 'string'
+        ? ((input as any).command as string)
+        : '';
+    const needsGitEvidence =
+      danger ||
+      (toolName === 'bash' &&
+        /(^|[\s;&|(])(rm|rmdir|git|find|del|erase|rd|robocopy|rsync)\b/i.test(commandText));
+    const gitEvidence = needsGitEvidence ? await readGitStatusEvidence(cwd) : undefined;
     const request = buildReviewRequest({
       action: { toolName, input, cwd, danger },
       messages: ((this.host.current() as { messages?: unknown[] } | null)?.messages ??
         []) as readonly unknown[],
-      agentsMd: this.reviewerAgentsMd()
+      agentsMd: this.reviewerAgentsMd(),
+      history: this.reviewHistory,
+      gitEvidence
     });
     // 复用键含模型 + 策略指纹 + cwd + 工具集：任一变化都不能复用旧会话
     const sessionKey = [
@@ -557,12 +576,26 @@ export class PermissionController {
 
     if (verdict.outcome === 'allow') {
       this.consecutiveDenials = 0;
+      this.recordReviewHistory({
+        actor: 'reviewer',
+        outcome: 'allow',
+        toolName,
+        preview,
+        rationale: verdict.rationale
+      });
       emit('allow', detail);
       logPermissionEvent({ phase: 'review', id, tool: toolName, outcome: 'allow', ...detail });
       return { kind: 'allow', verdict };
     }
 
     this.consecutiveDenials += 1;
+    this.recordReviewHistory({
+      actor: 'reviewer',
+      outcome: 'deny',
+      toolName,
+      preview,
+      rationale: verdict.rationale
+    });
     emit('deny', detail);
     logPermissionEvent({ phase: 'review', id, tool: toolName, outcome: 'deny', ...detail }, 'warn');
     return { kind: 'deny', verdict };
@@ -868,6 +901,13 @@ export class PermissionController {
       (decision === 'allow-session' || decision === 'allow-rule') && !pending.allowSession
         ? 'allow'
         : decision;
+    this.recordReviewHistory({
+      actor: 'user',
+      outcome: String(effectiveDecision),
+      toolName: pending.toolName,
+      preview: pending.request.preview,
+      ...(reason ? { rationale: reason } : {})
+    });
     let savedRule: PermissionRule | null = null;
     if (effectiveDecision === 'allow-rule') {
       const suggestion = pending.request.ruleSuggestion;
@@ -958,6 +998,7 @@ export class PermissionController {
     this.sessionAllowedTools.clear();
     // 熔断计数随会话切换/重建重置：换了一个上下文，旧账不应继续挂在这个会话上
     this.consecutiveDenials = 0;
+    this.reviewHistory = [];
   }
 
   /** 测试专用：暴露私有 gate（避免测试绕过 beforeToolCall 包装直接驱动决策流） */

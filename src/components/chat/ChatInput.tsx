@@ -45,6 +45,9 @@ function recordInputHistory(sessionId: string | null, value: string) {
   if (list[list.length - 1] === trimmed) return;
   list.push(trimmed);
   if (list.length > MAX_INPUT_HISTORY) list.shift();
+  void window.pi
+    .setComposerState(sessionId ?? '__default__', { history: [...list] })
+    .catch(() => {});
 }
 
 function isSessionReady(): boolean {
@@ -148,6 +151,10 @@ export default function ChatInput() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [longTextAttachment, setLongTextAttachment] = useState<{ text: string } | null>(null);
+  const [dragImageIndex, setDragImageIndex] = useState<number | null>(null);
+  const [composerLoadedKey, setComposerLoadedKey] = useState<string | null>(null);
+  const isComposingRef = useRef(false);
+  const userEditedComposerRef = useRef(false);
   const historyIndexRef = useRef(-1);
   const historyDraftRef = useRef('');
 
@@ -259,6 +266,7 @@ export default function ChatInput() {
   // 消费设置页注入的待输入文本（如“创建技能”按钮注入 $skill:skill-creator）
   useEffect(() => {
     if (pendingChatInput) {
+      userEditedComposerRef.current = true;
       setText(pendingChatInput);
       setPendingChatInput(null);
       // 聚焦输入框并光标置末
@@ -289,6 +297,7 @@ export default function ChatInput() {
         stash: { text, images: pendingImages, longText: longTextAttachment }
       };
     }
+    userEditedComposerRef.current = true;
     setText(editing.text);
     setPendingImages([]);
     setLongTextAttachment(null);
@@ -310,6 +319,75 @@ export default function ChatInput() {
     editingUserRef.current = null;
     usePiStore.getState().setPendingEditUserMessage(null);
   }, [sessionId]);
+
+  // 按会话加载/保存草稿、长文本与输入历史（~/.pi-desktop/composer-state.json）
+  const composerKey = sessionId ?? '__default__';
+  useEffect(() => {
+    let cancelled = false;
+    userEditedComposerRef.current = false;
+    historyIndexRef.current = -1;
+    historyDraftRef.current = '';
+    setComposerLoadedKey(null);
+    void (async () => {
+      let state: Awaited<ReturnType<typeof window.pi.getComposerState>> = null;
+      try {
+        state = await window.pi.getComposerState(composerKey);
+      } catch {
+        state = null;
+      }
+      if (cancelled) return;
+      if (state?.history && state.history.length > 0) {
+        inputHistoryBySession.set(composerKey, state.history.slice(-MAX_INPUT_HISTORY));
+      }
+      if (!userEditedComposerRef.current) {
+        if (state?.draft !== undefined) setText(state.draft);
+        if (state && state.longText !== undefined) {
+          setLongTextAttachment(state.longText ? { text: state.longText } : null);
+        }
+      }
+      setComposerLoadedKey(composerKey);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [composerKey]);
+
+  useEffect(() => {
+    if (composerLoadedKey !== composerKey) return;
+    const timer = window.setTimeout(() => {
+      void window.pi
+        .setComposerState(composerKey, {
+          draft: text,
+          longText: longTextAttachment?.text ?? null
+        })
+        .catch(() => {});
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [composerKey, composerLoadedKey, text, longTextAttachment]);
+
+  // 切换会话/卸载时把待保存的草稿立即落盘，避免 400ms 防抖期间丢字
+  const draftSnapshotRef = useRef({
+    key: composerKey,
+    text,
+    longText: longTextAttachment?.text ?? null
+  });
+  useEffect(() => {
+    draftSnapshotRef.current = {
+      key: composerKey,
+      text,
+      longText: longTextAttachment?.text ?? null
+    };
+  }, [composerKey, text, longTextAttachment]);
+  useEffect(() => {
+    return () => {
+      const snap = draftSnapshotRef.current;
+      if (snap.key === composerKey && composerLoadedKey === composerKey) {
+        void window.pi
+          .setComposerState(snap.key, { draft: snap.text, longText: snap.longText })
+          .catch(() => {});
+      }
+    };
+  }, [composerKey, composerLoadedKey]);
 
   // textarea 随内容纵向自增长，超过最大高度后出现滚动条
   const MAX_TEXTAREA_HEIGHT = 240;
@@ -868,6 +946,8 @@ export default function ChatInput() {
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // IME（中文/日文输入法）组合输入期间的按键不参与快捷键 / 发送 / 历史导航
+    if (isComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
     // Mention 导航：交给 hook，若已消费则不再走后续逻辑
     if (mention.onKeyDown(e)) return;
 
@@ -956,11 +1036,24 @@ export default function ChatInput() {
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
+    userEditedComposerRef.current = true;
     historyIndexRef.current = -1;
     historyDraftRef.current = '';
     setText(newText);
-    // Mention 触发检测交给 hook
-    mention.detect(newText, e.target.selectionStart);
+    // 中文输入法组合期间不触发 @/$/ 下拉，组合结束后再检测
+    if (!isComposingRef.current && !(e.nativeEvent as InputEvent).isComposing) {
+      mention.detect(newText, e.target.selectionStart);
+    }
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+  };
+
+  const handleCompositionEnd = (e: React.CompositionEvent<HTMLTextAreaElement>) => {
+    isComposingRef.current = false;
+    const el = e.currentTarget;
+    mention.detect(el.value, el.selectionStart);
   };
 
   return (
@@ -1029,15 +1122,38 @@ export default function ChatInput() {
               {t.composer.longTextChars(longTextAttachment.text.length)}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setLongTextAttachment(null)}
-            title={t.composer.longTextRemove}
-            aria-label={t.composer.longTextRemove}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-od-text-dim hover:bg-od-bg-hover hover:text-od-text-bright"
-          >
-            <Icon name="close" className="w-3" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                userEditedComposerRef.current = true;
+                setText(longTextAttachment.text);
+                setLongTextAttachment(null);
+                setPlusMenuOpen(false);
+                setTimeout(() => {
+                  const ta = textareaRef.current;
+                  if (!ta) return;
+                  ta.focus();
+                  ta.setSelectionRange(ta.value.length, ta.value.length);
+                }, 0);
+              }}
+              title={t.composer.longTextEdit}
+              aria-label={t.composer.longTextEdit}
+              className="flex h-5 items-center gap-1 rounded px-1.5 text-od-text-dim hover:bg-od-bg-hover hover:text-od-text-bright"
+            >
+              <Icon name="edit" className="w-3" />
+              {t.composer.longTextEdit}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLongTextAttachment(null)}
+              title={t.composer.longTextRemove}
+              aria-label={t.composer.longTextRemove}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-od-text-dim hover:bg-od-bg-hover hover:text-od-text-bright"
+            >
+              <Icon name="close" className="w-3" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1045,7 +1161,38 @@ export default function ChatInput() {
       {pendingImages.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
           {pendingImages.map((img, i) => (
-            <div key={`img-${i}`} className="relative">
+            <div
+              key={`img-${i}`}
+              draggable
+              onDragStart={(e) => {
+                setDragImageIndex(i);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/pi-image-index', String(i));
+              }}
+              onDragEnd={() => setDragImageIndex(null)}
+              onDragOver={(e) => {
+                if (dragImageIndex === null) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (dragImageIndex === null || dragImageIndex === i) return;
+                setPendingImages((prev) => {
+                  const next = [...prev];
+                  const [moved] = next.splice(dragImageIndex, 1);
+                  if (!moved) return prev;
+                  next.splice(i, 0, moved);
+                  return next;
+                });
+                setDragImageIndex(null);
+              }}
+              title={t.composer.imageDragHint}
+              className={`relative cursor-grab active:cursor-grabbing ${
+                dragImageIndex === i ? 'opacity-50' : ''
+              }`}
+            >
               <img
                 src={`data:${img.mediaType};base64,${img.data}`}
                 alt={img.name}
@@ -1134,6 +1281,8 @@ export default function ChatInput() {
             id={CHAT_INPUT_DOM_ID}
             value={text}
             onChange={handleChange}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             readOnly={busyBlocked}
@@ -1160,6 +1309,7 @@ export default function ChatInput() {
             items={mention.mentionItems}
             index={mention.mentionIndex}
             type={mention.mentionType}
+            query={mention.mentionQuery}
             listRef={mention.listRef}
             onSelect={mention.insert}
           />

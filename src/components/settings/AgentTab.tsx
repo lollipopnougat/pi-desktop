@@ -1011,9 +1011,12 @@ function GlobalInstructionsSection() {
 }
 /** 上下文压缩配置 */
 function CompactionSection() {
+  const showToast = usePiStore((state) => state.showToast);
   const [enabled, setEnabled] = useState(true);
   const [reserveTokens, setReserveTokens] = useState('');
   const [keepRecentTokens, setKeepRecentTokens] = useState('');
+  const [customInstructions, setCustomInstructions] = useState('');
+  const [savingInstructions, setSavingInstructions] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -1023,10 +1026,23 @@ function CompactionSection() {
         setEnabled(s.enabled ?? true);
         setReserveTokens(s.reserveTokens === undefined ? '' : String(s.reserveTokens));
         setKeepRecentTokens(s.keepRecentTokens === undefined ? '' : String(s.keepRecentTokens));
+        setCustomInstructions(s.customInstructions ?? '');
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
   }, []);
+
+  const saveInstructions = async () => {
+    setSavingInstructions(true);
+    try {
+      await window.pi.setCompactionInstructions(customInstructions);
+      showToast(t.compactionInstructionsSaved, { variant: 'success' });
+    } catch (e: any) {
+      showToast(e?.message || t.compactionInstructionsSaveFailed, { variant: 'error' });
+    } finally {
+      setSavingInstructions(false);
+    }
+  };
 
   const commitToggle = (v: boolean) => {
     setEnabled(v);
@@ -1111,6 +1127,29 @@ function CompactionSection() {
               onBlur={() => commitKeepRecentTokens(keepRecentTokens)}
               className={numberInputCls}
             />
+          </div>
+          {/* 自定义压缩指令 */}
+          <div className="space-y-1.5 pt-1 border-t border-od-border">
+            <div>
+              <div className="text-sm text-od-text-bright">{t.compactionInstructionsLabel}</div>
+              <div className="text-xs text-od-text-dim">{t.compactionInstructionsDesc}</div>
+            </div>
+            <textarea
+              value={customInstructions}
+              onChange={(e) => setCustomInstructions(e.target.value)}
+              placeholder={t.compactionInstructionsPlaceholder}
+              rows={3}
+              className="w-full resize-y rounded border border-od-border-light bg-od-bg px-2 py-1.5 text-xs text-od-text-bright placeholder:text-od-text-dim focus:border-transparent focus:shadow-none"
+            />
+            <div className="flex justify-end">
+              <button
+                onClick={saveInstructions}
+                disabled={savingInstructions}
+                className="rounded bg-od-accent px-2.5 py-1 text-xs text-od-white hover:bg-od-accent/80 active:bg-od-accent/65 disabled:opacity-60"
+              >
+                {savingInstructions ? <Icon name="spinner" spin /> : t.compactionInstructionsSave}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -55,9 +55,12 @@ const ChangeFileRow = memo(function ChangeFileRow({
  */
 export default memo(function TurnChangesCard({ changes }: { changes: TurnChanges }) {
   const cwd = usePiStore((s) => s.cwd);
+  const sessionId = usePiStore((s) => s.sessionId);
+  const showToast = usePiStore((s) => s.showToast);
   const setPendingFile = usePiStore((s) => s.setPendingFile);
   const setRightPanelOpen = usePiStore((s) => s.setRightPanelOpen);
   const [expanded, setExpanded] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   const files = changes.files;
   if (files.length === 0) return null;
@@ -72,6 +75,30 @@ export default memo(function TurnChangesCard({ changes }: { changes: TurnChanges
     setRightPanelOpen(true);
     setPendingFile({ path: files[0].path, mode: 'review', changes: files });
   };
+  const restoreTurn = async () => {
+    if (!sessionId || restoring) return;
+    if (!window.confirm(t.turnChanges.restoreConfirm)) return;
+    setRestoring(true);
+    try {
+      const result = await window.pi.restoreFileHistory(sessionId, {
+        paths: files.map((file) => file.path)
+      });
+      const count = result.restored.length + result.removed.length;
+      if (count === 0 && result.errors.length === 0) {
+        showToast(t.turnChanges.restoreNone, { variant: 'info' });
+      } else if (result.errors.length > 0) {
+        showToast(t.turnChanges.restoreFailed(result.errors.length), { variant: 'error' });
+      } else {
+        showToast(t.turnChanges.restoreDone(result.restored.length, result.removed.length), {
+          variant: 'success'
+        });
+      }
+    } catch {
+      showToast(t.turnChanges.restoreFailed(1), { variant: 'error' });
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   return (
     <div className="mb-3 min-w-0 overflow-hidden rounded border border-od-border bg-od-bg-alt">
@@ -83,6 +110,16 @@ export default memo(function TurnChangesCard({ changes }: { changes: TurnChanges
         </span>
         <span className="shrink-0 font-mono text-xs text-od-green">+{changes.additions}</span>
         <span className="shrink-0 font-mono text-xs text-od-red">−{changes.deletions}</span>
+        <button
+          type="button"
+          onClick={() => void restoreTurn()}
+          disabled={restoring || !sessionId}
+          title={t.turnChanges.restoreTurn}
+          className="flex shrink-0 items-center gap-1 rounded border border-od-border-light px-2 py-0.5 text-xs text-od-text-bright transition-colors hover:bg-od-bg-hover active:bg-od-border disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-od-accent"
+        >
+          <Icon name="rotate" className="w-3" />
+          {t.turnChanges.restoreTurn}
+        </button>
         <button
           type="button"
           onClick={openReview}

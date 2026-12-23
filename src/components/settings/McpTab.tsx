@@ -69,7 +69,7 @@ export default function McpTab({
         ? await window.pi.getProjectMcpConfig(projectCwd)
         : await window.pi.getMcpConfig();
       config.mcpServers[name] = entry;
-      let result: { ok: boolean; error?: string };
+      let result: { ok: boolean; error?: string; sync?: any };
       if (projectMode) {
         result = await window.pi.saveProjectMcpConfig(config, projectCwd);
       } else {
@@ -79,7 +79,24 @@ export default function McpTab({
       setServers(config.mcpServers);
       setEditingName(null);
       await loadAll();
-      showToast(t.mcpSaveSuccess, { variant: 'success' });
+      const sync = result.sync;
+      const hasSync =
+        sync &&
+        (sync.added?.length ||
+          sync.removed?.length ||
+          sync.changed?.length ||
+          sync.connected?.length);
+      showToast(
+        hasSync
+          ? t.mcpSyncSummary(
+              sync.added?.length ?? 0,
+              sync.removed?.length ?? 0,
+              sync.changed?.length ?? 0,
+              sync.connected?.length ?? 0
+            )
+          : t.mcpSaveSuccess,
+        { variant: 'success' }
+      );
     } catch (e: any) {
       showToast(e?.message || t.mcpSaveFail, { variant: 'error' });
     }

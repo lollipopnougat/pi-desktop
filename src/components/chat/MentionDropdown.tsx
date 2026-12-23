@@ -12,8 +12,33 @@ interface MentionDropdownProps {
   items: MentionItem[];
   index: number;
   type: MentionType | null;
+  query?: string;
   listRef: React.RefObject<HTMLDivElement>;
   onSelect: (item: MentionItem) => void;
+}
+
+function groupLabel(type: MentionType | null): string | null {
+  if (type === 'file') return t.mentionGroupFiles;
+  if (type === 'skill') return t.mentionGroupSkills;
+  if (type === 'command') return t.mentionGroupCommands;
+  return null;
+}
+
+function highlightMatch(textValue: string, query: string | undefined) {
+  if (!query) return textValue;
+  const lowerText = textValue.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  const idx = lowerText.indexOf(lowerQuery);
+  if (idx < 0) return textValue;
+  return (
+    <>
+      {textValue.slice(0, idx)}
+      <mark className="rounded-sm bg-od-accent/30 px-0 text-od-text-bright">
+        {textValue.slice(idx, idx + query.length)}
+      </mark>
+      {textValue.slice(idx + query.length)}
+    </>
+  );
 }
 
 export default function MentionDropdown({
@@ -21,22 +46,29 @@ export default function MentionDropdown({
   items,
   index,
   type,
+  query,
   listRef,
   onSelect
 }: MentionDropdownProps) {
   if (!active) return null;
-  void type; // 预留：可按类型显示不同前缀
+  const group = groupLabel(type);
   return (
     <div
       ref={listRef}
       className="absolute bottom-full left-2 mb-1 w-128 max-w-[90vw] rounded-lg border border-od-border-light bg-od-bg-alt shadow-xl z-20 max-h-48 overflow-y-auto"
     >
+      {group && (
+        <div className="sticky top-0 z-10 border-b border-od-border-light bg-od-bg-alt px-3 py-1 text-[0.7rem] font-medium text-od-text-dim">
+          {group}
+        </div>
+      )}
       {items.length === 0 ? (
         <div className="px-3 py-1.5 text-xs text-od-text-dim">{t.mentionNoItems}</div>
       ) : (
         items.map((item, i) => (
           <button
             key={item.value}
+            data-mention-index={i}
             onClick={() => onSelect(item)}
             className={`flex w-full flex-col px-3 py-1.5 text-left text-xs ${
               i === index ? 'bg-od-accent/20' : 'hover:bg-od-bg-hover'
@@ -47,10 +79,17 @@ export default function MentionDropdown({
                 name={item.isDirectory ? 'folder' : 'file'}
                 className="w-3 shrink-0 text-od-text-dim"
               />
-              <span className="truncate text-od-text-bright">{item.label}</span>
+              <span className="truncate text-od-text-bright">
+                {highlightMatch(item.label, query)}
+              </span>
+              {i === index && (
+                <Icon name="chevronRight" className="ml-auto w-2.5 shrink-0 text-od-accent" />
+              )}
             </span>
             {item.detail && (
-              <span className="truncate pl-[1.1rem] text-od-text-dim">{item.detail}</span>
+              <span className="truncate pl-[1.1rem] text-od-text-dim">
+                {highlightMatch(item.detail, query)}
+              </span>
             )}
           </button>
         ))

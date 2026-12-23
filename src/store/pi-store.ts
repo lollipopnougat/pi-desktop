@@ -301,6 +301,52 @@ export interface SessionStats {
   cost: number;
   /** 上下文占用百分比；容量未知或压缩后尚无可靠用量时为 null */
   contextPercent: number | null;
+  /** 当前上下文占用 token（不再是累计输入/输出总和） */
+  contextTokens?: number | null;
+  contextWindow?: number | null;
+  contextSource?: 'measured' | 'estimated' | 'unknown';
+  contextMeasuredTokens?: number | null;
+  contextEstimatedTokens?: number | null;
+  /** 自动压缩触发阈值与对应百分比（压缩关闭/窗口未知时为 null） */
+  contextAutoCompactTokens?: number | null;
+  contextAutoCompactPercent?: number | null;
+  contextReserveTokens?: number;
+  contextKeepRecentTokens?: number;
+}
+
+/** 把主进程 getSessionStats 返回值映射为渲染进程精简结构 */
+export function mapSessionStats(s: {
+  tokens?: any;
+  cost?: number;
+  contextUsage?: { percent?: number | null } | null;
+  context?: {
+    tokens: number | null;
+    contextWindow: number | null;
+    percent: number | null;
+    source: 'measured' | 'estimated' | 'unknown';
+    measuredTokens: number | null;
+    estimatedTokens: number | null;
+    autoCompactThreshold: number | null;
+    autoCompactPercent: number | null;
+    reserveTokens: number;
+    keepRecentTokens: number;
+  };
+}): SessionStats {
+  const ctx = s.context;
+  return {
+    tokens: s.tokens || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    cost: s.cost || 0,
+    contextPercent: ctx?.percent ?? s.contextUsage?.percent ?? null,
+    contextTokens: ctx?.tokens ?? null,
+    contextWindow: ctx?.contextWindow ?? null,
+    contextSource: ctx?.source ?? 'unknown',
+    contextMeasuredTokens: ctx?.measuredTokens ?? null,
+    contextEstimatedTokens: ctx?.estimatedTokens ?? null,
+    contextAutoCompactTokens: ctx?.autoCompactThreshold ?? null,
+    contextAutoCompactPercent: ctx?.autoCompactPercent ?? null,
+    contextReserveTokens: ctx?.reserveTokens,
+    contextKeepRecentTokens: ctx?.keepRecentTokens
+  };
 }
 
 /** 全局 Toast 提示 */
@@ -1191,13 +1237,7 @@ export const usePiStore = create<PiState>((set, get) => ({
           sameSession(get(), source) &&
           get().sessionLoadVersion === source.sessionLoadVersion
         ) {
-          set({
-            stats: {
-              tokens: s.tokens || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-              cost: s.cost || 0,
-              contextPercent: s.contextUsage?.percent ?? null
-            }
-          });
+          set({ stats: mapSessionStats(s) });
         }
       })
       .catch(() => {});

@@ -13,6 +13,7 @@ import ChatFindBar from './ChatFindBar';
 import StreamingTail from './StreamingTail';
 import PiWelcome from './PiWelcome';
 import TurnChangesCard from './TurnChangesCard';
+import TurnFailedCard from './TurnFailedCard';
 import { collectToolCallChanges } from '../../lib/turn-changes';
 import {
   buildChatItems,
@@ -51,18 +52,85 @@ const ChatTurnView = memo(function ChatTurnView({
     (el: HTMLDivElement | null) => onTurnNode(userTimestamp, el),
     [userTimestamp, onTurnNode]
   );
+  const [foldExpanded, setFoldExpanded] = useState(false);
+  useEffect(() => {
+    setFoldExpanded(false);
+  }, [turn.key, sessionId]);
+
+  // 轮级折叠：流式期间始终展开；完成后只保留用户消息 + 最终回复，
+  // 中间的工具/思考/过程文本折叠起来（TurnFailedCard / TurnChangesCard 留在折叠外）。
+  const streaming = Boolean(tail);
+  const fold = useMemo(() => {
+    if (streaming) return null;
+    const items = turn.items;
+    let finalIndex = -1;
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i];
+      if (item.type === 'assistant' && !item.isFailure && item.showActions) {
+        finalIndex = i;
+        break;
+      }
+    }
+    if (finalIndex < 0) return null;
+    const middle: number[] = [];
+    for (let i = 0; i < finalIndex; i += 1) {
+      const item = items[i];
+      if (item.type === 'user' || (item.type === 'assistant' && item.isFailure)) continue;
+      middle.push(i);
+    }
+    if (middle.length === 0) return null;
+    return { finalIndex, middle: new Set(middle), steps: middle.length };
+  }, [turn.items, streaming]);
+
+  const renderItem = (item: ChatTurn['items'][number]) => (
+    <ChatItemView
+      key={`${sessionId}:${item.key}`}
+      item={item}
+      goalHistory={goalHistory}
+      onUserNode={onUserNode}
+      editableLastUserTimestamp={editableLastUserTimestamp}
+    />
+  );
+
+  const durationSec =
+    typeof turn.durationMs === 'number' && turn.durationMs > 0
+      ? Math.max(1, Math.round(turn.durationMs / 1000))
+      : undefined;
+
+  const firstMiddle = fold ? Math.min(...Array.from(fold.middle)) : -1;
+  const middleItems = fold
+    ? Array.from(fold.middle)
+        .sort((a, b) => a - b)
+        .map((index) => turn.items[index])
+    : [];
+
   return (
     <div ref={setTurnRef} className="flow-root" data-chat-turn={userTimestamp}>
-      {turn.items.map((item) => (
-        <ChatItemView
-          key={`${sessionId}:${item.key}`}
-          item={item}
-          goalHistory={goalHistory}
-          onUserNode={onUserNode}
-          editableLastUserTimestamp={editableLastUserTimestamp}
-        />
-      ))}
+      {turn.items.map((item, index) => {
+        if (fold && index === firstMiddle) {
+          return (
+            <div key={`${sessionId}:fold`} className="contents">
+              <button
+                type="button"
+                onClick={() => setFoldExpanded((v) => !v)}
+                className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-od-border bg-od-bg-alt px-2.5 py-1 text-xs text-od-text-dim hover:bg-od-bg-hover active:bg-od-border"
+              >
+                <Icon name={foldExpanded ? 'chevronDown' : 'chevronRight'} className="w-2.5" />
+                {foldExpanded
+                  ? t.turnFoldCollapse
+                  : durationSec !== undefined
+                    ? t.turnFoldSummary(fold.steps, durationSec)
+                    : t.turnFoldSummaryNoDuration(fold.steps)}
+              </button>
+              {foldExpanded && middleItems.map((middleItem) => renderItem(middleItem))}
+            </div>
+          );
+        }
+        if (fold && fold.middle.has(index)) return null;
+        return renderItem(item);
+      })}
       {tail}
+      {!streaming && turn.failure && <TurnFailedCard failure={turn.failure} />}
       {/* 本轮改动卡片：流式期间（本轮到 tail）不显示，轮次结束后一次性出现 */}
       {!tail && turn.changes && <TurnChangesCard changes={turn.changes} />}
     </div>

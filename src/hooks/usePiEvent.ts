@@ -56,6 +56,13 @@ export function usePiEventSubscription() {
       if (!isCurrentSession(event)) return;
       switch (event.type) {
         // === Agent lifecycle ===
+        case 'session_title_updated':
+          usePiStore.getState().bumpSessionVersion();
+          if (usePiStore.getState().sessionId === event.sessionId) {
+            usePiStore.setState({ sessionName: event.title });
+          }
+          break;
+
         case 'agent_start':
           setStreaming(true);
           // 打点本轮回复开始时间（从用户点击发送 → 回答结束）

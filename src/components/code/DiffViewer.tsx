@@ -1,4 +1,4 @@
-import { DiffEditor } from '@monaco-editor/react';
+import { DiffEditor, type DiffOnMount } from '@monaco-editor/react';
 import { applyPatch } from 'diff';
 import { detectLanguage } from '../../hooks/useMonaco';
 import { useMonacoEditor } from '../../hooks/useMonacoEditor';
@@ -17,6 +17,17 @@ interface DiffViewerProps {
  * 有 originalContent/modifiedContent 时直接用整份文件（右侧审核面板 / 本轮改动精确定位），
  * 只有 patch 时：有 beforeContent 就正向应用 patch，否则从 hunk 重建改动区域片段。
  */
+function firstDiffLine(original: string, modified: string): number | null {
+  if (original === modified) return null;
+  const a = original.split('\n');
+  const b = modified.split('\n');
+  const max = Math.max(a.length, b.length);
+  for (let i = 0; i < max; i += 1) {
+    if (a[i] !== b[i]) return i + 1;
+  }
+  return null;
+}
+
 export default function DiffViewer({
   filePath,
   patch,
@@ -51,6 +62,17 @@ export default function DiffViewer({
     }
   }
 
+  const diffLine = firstDiffLine(original, modified);
+  const handleMount: DiffOnMount = (editor) => {
+    if (diffLine == null) return;
+    const modifiedEditor = editor.getModifiedEditor();
+    // 首屏直接定位到第一个差异行，长文件不用手动往下滚
+    window.setTimeout(() => {
+      modifiedEditor.revealLineInCenter(diffLine);
+      modifiedEditor.setPosition({ lineNumber: diffLine, column: 1 });
+    }, 0);
+  };
+
   return (
     <div className="h-full w-full">
       <DiffEditor
@@ -58,6 +80,7 @@ export default function DiffViewer({
         modified={modified}
         language={language}
         theme={monacoTheme}
+        onMount={handleMount}
         options={{
           ...monacoOptions,
           readOnly: true,

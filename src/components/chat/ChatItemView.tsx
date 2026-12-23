@@ -73,6 +73,7 @@ const AssistantItem = memo(function AssistantItem({
   goalHistory: GoalEvent[];
 }) {
   const message = item.message;
+  if (item.isFailure) return null;
   const goalEvt = goalHistory.find(
     (e) => e.completedMessageTimestamp != null && message.timestamp === e.completedMessageTimestamp
   );

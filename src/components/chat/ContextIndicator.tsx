@@ -21,12 +21,11 @@ export default function ContextIndicator() {
   const percent = rawPercent == null ? 0 : Math.min(100, Math.max(0, rawPercent));
   const inputTokens = hasStats ? stats!.tokens.input || 0 : 0;
   const outputTokens = hasStats ? stats!.tokens.output || 0 : 0;
-  const usedTokens = hasStats
-    ? (stats!.tokens.input || 0) +
-      (stats!.tokens.output || 0) +
-      (stats!.tokens.cacheRead || 0) +
-      (stats!.tokens.cacheWrite || 0)
-    : 0;
+  const contextTokens = hasStats ? (stats!.contextTokens ?? null) : null;
+  const contextWindow = hasStats ? (stats!.contextWindow ?? null) : null;
+  const contextSource = hasStats ? stats!.contextSource : 'unknown';
+  const autoCompactTokens = hasStats ? (stats!.contextAutoCompactTokens ?? null) : null;
+  const autoCompactPercent = hasStats ? (stats!.contextAutoCompactPercent ?? null) : null;
 
   // 圆环参数
   const size = 22;
@@ -35,22 +34,45 @@ export default function ContextIndicator() {
   const circ = 2 * Math.PI * r;
   const dash = (percent / 100) * circ;
 
-  // 占比颜色：< 50% 绿、< 80% 黄、>= 80% 红（跟随主题变量）
+  // 占比颜色：达到自动压缩阈值或 >= 80% 红，>= 50% 黄，其余绿（跟随主题变量）
   const varRgb = (k: string) => `rgb(var(--od-${k}))`;
+  const nearAutoCompact =
+    contextTokens != null && autoCompactTokens != null && contextTokens >= autoCompactTokens;
   const color = !percentKnown
     ? varRgb('text-dim')
-    : percent >= 80
+    : nearAutoCompact || percent >= 80
       ? varRgb('red')
-      : percent >= 50
+      : percent >= 50 || (autoCompactPercent != null && percent >= autoCompactPercent * 0.8)
         ? varRgb('yellow')
         : varRgb('green');
+
+  const sourceLabel =
+    contextSource === 'measured'
+      ? t.contextDetailMeasured
+      : contextSource === 'estimated'
+        ? t.contextDetailEstimated
+        : '--';
+  const contextSummary =
+    contextTokens != null
+      ? `${fmt(contextTokens)}${contextWindow ? ` / ${fmt(contextWindow)}` : ''}`
+      : '--';
+  const titleParts = [
+    `${t.contextUsage}: ${percentKnown ? `${percent.toFixed(0)}%` : '--'} (${sourceLabel})`,
+    `${t.contextSize}: ${contextSummary}`
+  ];
+  if (autoCompactTokens != null) {
+    titleParts.push(
+      `${t.contextDetailAutoCompact}: ${fmt(autoCompactTokens)}${autoCompactPercent != null ? ` (${autoCompactPercent.toFixed(0)}%)` : ''}`
+    );
+  }
+  titleParts.push(t.contextDetailTitle);
 
   return (
     <>
       <button
         onClick={() => setDetailOpen(true)}
         className="flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-od-bg-hover"
-        title={`${t.contextUsage}: ${percentKnown ? `${percent.toFixed(0)}%` : '--'} · ${t.contextDetailTitle}`}
+        title={titleParts.join(' · ')}
       >
         {/* 左侧：token 数 + 上下文大小 */}
         <div
@@ -66,7 +88,7 @@ export default function ContextIndicator() {
             </span>
           </span>
           <span className="text-xs text-od-text-dim" title={t.contextSize}>
-            {fmt(usedTokens)}
+            {contextSummary}
           </span>
         </div>
 

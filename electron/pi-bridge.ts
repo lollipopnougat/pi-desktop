@@ -25,6 +25,8 @@ import { registerMcpIpc } from './ipc/mcp-ipc';
 import { registerGoalIpc } from './ipc/goal-ipc';
 import { registerPlanIpc } from './ipc/plan-ipc';
 import { registerSettingsIpc, readUiSettingsForMain } from './ipc/settings-ipc';
+import { registerComposerIpc } from './ipc/composer-ipc';
+import { registerFileHistoryIpc } from './ipc/file-history-ipc';
 import { registerMemoryIpc } from './ipc/memory-ipc';
 import { registerGitIpc } from './ipc/git-ipc';
 import { registerGitAiIpc } from './ipc/git-ai-ipc';
@@ -80,6 +82,10 @@ import { SUBAGENT_TASK_TOOL } from './subagents/tools';
 import { BackgroundTaskController } from './background-tasks/controller';
 import { backgroundTaskExtensionFactory } from './background-tasks/extension';
 import { hookExtensionFactory } from './hooks/extension';
+import { compactionExtensionFactory } from './compaction/extension';
+import { interruptionExtensionFactory } from './interruption/extension';
+import { fileHistoryExtensionFactory } from './file-history/extension';
+import { maybeGenerateSessionTitle } from './auto-title';
 import { gitAiExtensionFactory } from './git-ai/extension';
 import { app } from 'electron';
 import { getAgentDir, getSessionDir } from './provider-config';
@@ -943,7 +949,13 @@ export class PiBridge {
             // 用户生命周期钩子（~/.pi-desktop/hooks.json）：PreToolUse/PostToolUse/SessionStart/Stop
             hookExtensionFactory(),
             // git-ai 改动溯源：edit/write/bash 的 checkpoint 上报（git-ai log/blame 归属 AI 改动）
-            gitAiExtensionFactory()
+            gitAiExtensionFactory(),
+            // 增强压缩：自定义指令 / TODO 保留 / 恢复指针 / 摘要校验与缩量重试
+            compactionExtensionFactory(),
+            // 中断提醒：abort 后下一轮注入隐藏 system-reminder
+            interruptionExtensionFactory(),
+            // 文件历史快照：write/edit 前备份，支持「还原本轮」
+            fileHistoryExtensionFactory()
           ]
         }
       });
@@ -1178,6 +1190,22 @@ export class PiBridge {
     }
   }
 
+  /** 首轮结束后自动生成会话标题（不覆盖已有标题；失败静默） */
+  private async generateSessionTitle(slot: SessionSlot): Promise<void> {
+    const session = slot.session;
+    if (!session) return;
+    const title = await maybeGenerateSessionTitle({
+      session,
+      modelRuntime: this.modelRuntime
+    });
+    if (!title || slot.session !== session) return;
+    slot.deliver(
+      { type: 'session_title_updated', sessionId: session.sessionId, title } as any,
+      slot.identity()
+    );
+    this.scheduleSessionSlotsEmit();
+  }
+
   private rebind(slot: SessionSlot = this.focusedSlot()) {
     slot.unsubscribe?.();
     slot.unsubscribe = null;
@@ -1199,7 +1227,10 @@ export class PiBridge {
       else if (event.type === 'agent_settled') slot.runStartedAt = null;
       if (event.type === 'agent_end' && this.focusedKey !== slot.key) slot.unread = true;
       this.scheduleSessionSlotsEmit();
-      if (event.type === 'agent_end') this.drainPendingPrompts();
+      if (event.type === 'agent_end') {
+        this.drainPendingPrompts();
+        void this.generateSessionTitle(slot);
+      }
       if (event.type === 'message_update') {
         // 高频增量：只留最新一条，定时冲刷（见 SessionSlot.queueMessageUpdate）
         slot.queueMessageUpdate(event, identity);
@@ -1419,6 +1450,8 @@ export class PiBridge {
     registerGoalIpc(this);
     registerPlanIpc(this);
     registerSettingsIpc(this);
+    registerComposerIpc();
+    registerFileHistoryIpc();
     registerStatisticsIpc();
     registerMemoryIpc(this);
     registerGitIpc(this);

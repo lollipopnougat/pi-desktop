@@ -5,7 +5,7 @@ import { t } from '../../i18n/zh';
 import { usePiStore } from '../../store/pi-store';
 import type { TurnFileChange } from '../../types/shared';
 import { relativeToCwd, splitDisplayPath } from '../../lib/turn-changes';
-import { resolveTurnFileDiff, type ResolvedFileDiff } from '../../lib/turn-diff';
+import { resolveTurnFileDiffFast, type ResolvedFileDiff } from '../../lib/turn-diff';
 
 /**
  * 一轮改动的审核面板（右侧工作区）：左侧文件列表 + 右侧该文件完整前后 diff。
@@ -26,7 +26,7 @@ export default function ReviewPanel({ changes }: { changes: TurnFileChange[] }) 
     let disposed = false;
     setLoading(true);
     setDiff(null);
-    resolveTurnFileDiff(selected, (path) => window.pi.readFile(path))
+    resolveTurnFileDiffFast(selected, (path) => window.pi.readFile(path))
       .then((result) => {
         if (!disposed) setDiff(result);
       })

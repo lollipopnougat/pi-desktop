@@ -119,6 +119,8 @@ const piAPI = {
     ipcRenderer.invoke('pi:setCompactionEnabled', enabled),
   setCompactionTokens: (reserveTokens?: number, keepRecentTokens?: number) =>
     ipcRenderer.invoke('pi:setCompactionTokens', reserveTokens, keepRecentTokens),
+  setCompactionInstructions: (text: string) =>
+    ipcRenderer.invoke('pi:setCompactionInstructions', text),
 
   // === Provider Config ===
   getProviders: () => ipcRenderer.invoke('pi:getProviders'),
@@ -204,6 +206,11 @@ const piAPI = {
   gitInit: (cwd?: string) => ipcRenderer.invoke('pi:gitInit', cwd),
   gitSwitchBranch: (branch: string, cwd?: string) =>
     ipcRenderer.invoke('pi:gitSwitchBranch', branch, cwd),
+  gitWorktreeList: (cwd?: string) => ipcRenderer.invoke('pi:gitWorktreeList', cwd),
+  gitWorktreeAdd: (branch: string, cwd?: string) =>
+    ipcRenderer.invoke('pi:gitWorktreeAdd', branch, cwd),
+  gitWorktreeRemove: (worktreePath: string, cwd?: string, force?: boolean) =>
+    ipcRenderer.invoke('pi:gitWorktreeRemove', worktreePath, cwd, force),
   // 跨平台 basename（renderer 无法直接用 node path）
   baseName: (p: string) => ipcRenderer.invoke('pi:baseName', p),
 
@@ -272,6 +279,13 @@ const piAPI = {
 
   // === UI 设置（~/.pi-desktop/ui-config.json） ===
   getUiSettings: () => ipcRenderer.invoke('pi:getUiSettings'),
+  getComposerState: (sessionId: string | null) =>
+    ipcRenderer.invoke('pi:getComposerState', sessionId),
+  setComposerState: (sessionId: string | null, patch: any) =>
+    ipcRenderer.invoke('pi:setComposerState', sessionId, patch),
+  getFileHistory: (sessionId: string | null) => ipcRenderer.invoke('pi:fileHistory:get', sessionId),
+  restoreFileHistory: (sessionId: string | null, options?: any) =>
+    ipcRenderer.invoke('pi:fileHistory:restore', sessionId, options),
   setUiSettings: (patch: any) => ipcRenderer.invoke('pi:setUiSettings', patch),
   // === read_img 图片识别模型 ===
   getVisionModels: () =>

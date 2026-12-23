@@ -648,6 +648,21 @@ interface SessionState extends SessionIdentity {
   cwd: string;
 }
 
+/** 上下文占用口径（实测 usage + 估算补足）与自动压缩阈值 */
+interface ContextUsageInfo {
+  tokens: number | null;
+  contextWindow: number | null;
+  percent: number | null;
+  source: 'measured' | 'estimated' | 'unknown';
+  measuredTokens: number | null;
+  estimatedTokens: number | null;
+  autoCompactThreshold: number | null;
+  autoCompactPercent: number | null;
+  compactionEnabled: boolean;
+  reserveTokens: number;
+  keepRecentTokens: number;
+}
+
 /** getContextDetail 返回：上下文详情面板数据 */
 interface ContextDetail {
   /** 完整消息历史（结构复杂，面板上仅需访问 role/content 等公共字段） */
@@ -658,6 +673,7 @@ interface ContextDetail {
     contextWindow: number;
     percent: number | null;
   } | null;
+  context?: ContextUsageInfo;
   tokens: {
     input: number;
     output: number;
@@ -1357,7 +1373,7 @@ export interface PiAPI {
   getTodoPhases(): Promise<{ phases: import('./store/pi-store').TodoPhase[]; found: boolean }>;
   getCommands(): Promise<CommandInfo[]>;
   getSessionInfo(): Promise<SessionInfoDetail>;
-  getSessionStats(): Promise<SessionStats | null>;
+  getSessionStats(): Promise<(SessionStats & { context?: ContextUsageInfo }) | null>;
   getUsageStatistics(
     query: UsageStatisticsQuery,
     requestId: string
@@ -1371,9 +1387,11 @@ export interface PiAPI {
     enabled?: boolean;
     reserveTokens?: number;
     keepRecentTokens?: number;
+    customInstructions?: string;
   }>;
   setCompactionEnabled(enabled: boolean): Promise<void>;
   setCompactionTokens(reserveTokens?: number, keepRecentTokens?: number): Promise<void>;
+  setCompactionInstructions(text: string): Promise<void>;
   /** 发送系统通知（turnEnd 对话轮次完成 / ask 模型提问）；主进程按通知设置 + 窗口聚焦裁决 */
   notify(kind: 'turnEnd' | 'ask', title: string, body?: string): Promise<void>;
   /** 读取全局自定义指令（~/.pi-desktop/AGENTS.md，无则空串） */
@@ -1443,6 +1461,27 @@ export interface PiAPI {
     branches: { name: string; current: boolean }[];
   }>;
   gitSwitchBranch(branch: string, cwd?: string): Promise<{ ok: boolean; error?: string }>;
+  gitWorktreeList(cwd?: string): Promise<{
+    installed: boolean;
+    isRepo: boolean;
+    worktrees: Array<{
+      path: string;
+      head: string;
+      branch: string | null;
+      detached: boolean;
+      bare: boolean;
+      isMain: boolean;
+    }>;
+  }>;
+  gitWorktreeAdd(
+    branch: string,
+    cwd?: string
+  ): Promise<{ ok: boolean; path?: string; branch?: string; error?: string }>;
+  gitWorktreeRemove(
+    worktreePath: string,
+    cwd?: string,
+    force?: boolean
+  ): Promise<{ ok: boolean; error?: string }>;
   /** 在当前项目执行 `git init`（非 Git 项目一键建仓库） */
   gitInit(cwd?: string): Promise<{ ok: boolean; error?: string }>;
   /** 跨平台取路径最后一段（项目名/目录名），等价于 node path.basename */
@@ -1530,6 +1569,44 @@ export interface PiAPI {
   onPermissionReview(
     cb: (notice: PermissionReviewNotice, identity: SessionIdentity) => void
   ): () => void;
+
+  // === Composer 草稿/输入历史持久化（~/.pi-desktop/composer-state.json） ===
+  getComposerState(sessionId: string | null): Promise<{
+    draft?: string;
+    longText?: string | null;
+    history?: string[];
+    updatedAt?: number;
+  } | null>;
+  setComposerState(
+    sessionId: string | null,
+    patch: { draft?: string; longText?: string | null; history?: string[] }
+  ): Promise<{ ok: boolean }>;
+
+  // === 文件历史快照（~/.pi-desktop/file-history/） ===
+  getFileHistory(sessionId: string | null): Promise<
+    Array<{
+      turnId: string;
+      startedAt: number;
+      files: Array<{
+        path: string;
+        existed: boolean;
+        backupFile?: string;
+        toolName: string;
+        toolCallId?: string;
+        at: number;
+      }>;
+    }>
+  >;
+  restoreFileHistory(
+    sessionId: string | null,
+    options?: { paths?: string[]; turnId?: string }
+  ): Promise<{
+    ok?: boolean;
+    restored: string[];
+    removed: string[];
+    errors: Array<{ path: string; error: string }>;
+    turnId?: string;
+  }>;
 
   // === UI Settings (persisted to ~/.pi-desktop/ui-config.json) ===
   getUiSettings(): Promise<UiSettings>;
@@ -1631,11 +1708,14 @@ export interface PiAPI {
 
   // === MCP ===
   getMcpConfig(): Promise<McpConfig>;
-  saveMcpConfig(config: McpConfig): Promise<{ ok: boolean; error?: string }>;
+  saveMcpConfig(config: McpConfig): Promise<{ ok: boolean; error?: string; sync?: any }>;
   /** 读取项目级 MCP 配置（<cwd>/.mcp.json） */
   getProjectMcpConfig(cwd?: string): Promise<McpConfig>;
   /** 保存项目级 MCP 配置（<cwd>/.mcp.json） */
-  saveProjectMcpConfig(config: McpConfig, cwd?: string): Promise<{ ok: boolean; error?: string }>;
+  saveProjectMcpConfig(
+    config: McpConfig,
+    cwd?: string
+  ): Promise<{ ok: boolean; error?: string; sync?: any }>;
   connectMcpServer(name: string, entry: McpServerEntry): Promise<McpServerStatus>;
   disconnectMcpServer(name: string): Promise<{ ok: boolean }>;
   getMcpStatus(): Promise<McpServerStatus[]>;

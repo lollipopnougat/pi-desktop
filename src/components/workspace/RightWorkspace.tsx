@@ -37,7 +37,7 @@ import Icon from '../common/Icon';
 import { t } from '../../i18n/zh';
 import type { CodeTab } from '../../types/shared';
 import { changeSignature, shortHash } from '../../lib/turn-changes';
-import { resolveTurnFileDiff } from '../../lib/turn-diff';
+import { resolveTurnFileDiffFast } from '../../lib/turn-diff';
 import { createCodeComment } from '../../lib/code-comments';
 import {
   onOpenWorkspaceBackgroundTasks,
@@ -198,6 +198,21 @@ export default function RightWorkspace() {
     };
   }, [selectTabId, setRightPanelOpen, syncBrowserTabs]);
 
+  const refreshFileTab = useCallback(async (tabId: string, filePath: string) => {
+    try {
+      const content = await window.pi.readFile(filePath);
+      setCodeTabs((previous) =>
+        previous.map((tab) =>
+          tab.id === tabId && tab.type === 'file' && tab.content !== content
+            ? { ...tab, content }
+            : tab
+        )
+      );
+    } catch {
+      // 文件可能已被删除：保留旧内容，不打断当前视图
+    }
+  }, []);
+
   const handleFileOpen = useCallback(
     async (filePath: string, lineStart?: number, lineEnd?: number) => {
       const existing = codeTabsRef.current.find(
@@ -212,6 +227,8 @@ export default function RightWorkspace() {
           );
         }
         selectTabId(existing.id);
+        // 重新激活已打开的 tab 时刷新磁盘内容（文件可能被终端/agent 改过）
+        void refreshFileTab(existing.id, filePath);
         if (lineStart !== undefined && activeTabIdRef.current === existing.id) {
           revealLineRange(editorRef.current, lineStart, lineEnd);
         }
@@ -234,7 +251,7 @@ export default function RightWorkspace() {
         showToast(error instanceof Error ? error.message : String(error), { variant: 'error' });
       }
     },
-    [selectTabId, showToast]
+    [selectTabId, showToast, refreshFileTab]
   );
 
   useEffect(() => {
@@ -288,17 +305,23 @@ export default function RightWorkspace() {
       }
       void (async () => {
         const [resolved, name] = await Promise.all([
-          resolveTurnFileDiff(change, (path) => window.pi.readFile(path)),
+          resolveTurnFileDiffFast(change, (path) => window.pi.readFile(path)),
           window.pi.baseName(change.path).catch(() => '')
         ]);
+        if (!resolved) {
+          // 文件在这轮之后又被改过/已删除，逆向 patch 失败：直接打开实际文件（能看当前内容）
+          await handleFileOpen(change.path);
+          releaseProcessing();
+          return;
+        }
         const diffTab: CodeTab = {
           id: tabId,
           type: 'diff',
           title: `Diff: ${name || change.path}`,
           filePath: change.path,
           patch: change.patches.join('\n'),
-          originalContent: resolved?.original,
-          modifiedContent: resolved?.modified
+          originalContent: resolved.original,
+          modifiedContent: resolved.modified
         };
         setCodeTabs((previous) => [...previous, diffTab]);
         selectTabId(diffTab.id);
@@ -382,6 +405,9 @@ export default function RightWorkspace() {
 
   const activateTab = (tab: WorkspaceTab) => {
     selectTabId(tab.id);
+    if (tab.type === 'file' && tab.filePath) {
+      void refreshFileTab(tab.id, tab.filePath);
+    }
     if (tab.type === 'browser') window.pi.browser.activate(tab.browserId).catch(() => {});
   };
 

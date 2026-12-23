@@ -4,7 +4,7 @@
  * 把 App.tsx 里几个只注册一次的事件订阅收编于此，退订在 cleanup 里统一处理。
  */
 import { useEffect } from 'react';
-import { usePiStore } from '../store/pi-store';
+import { usePiStore, mapSessionStats } from '../store/pi-store';
 import { t } from '../i18n/zh';
 import { transitionSession, captureSessionGuard, isCurrentSession } from './loadSession';
 import { confirmStopRunning, handleQuitConfirmRequest } from '../lib/stopRunningConfirm';
@@ -99,11 +99,7 @@ export function useEventBindings() {
       try {
         const stats = await window.pi.getSessionStats();
         if (stats && current()) {
-          setStats({
-            tokens: stats.tokens || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-            cost: stats.cost || 0,
-            contextPercent: stats.contextUsage?.percent ?? null
-          });
+          setStats(mapSessionStats(stats));
         }
       } catch {}
     };

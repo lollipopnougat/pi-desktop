@@ -187,9 +187,39 @@ export default function ContextDetailModal({ onClose }: { onClose: () => void })
 
   const totalEstimated = useMemo(() => breakdown.reduce((s, r) => s + r.tokens, 0), [breakdown]);
 
-  const percent = data?.contextUsage?.percent ?? null;
-  const used = data?.contextUsage?.tokens ?? null;
-  const win = data?.contextUsage?.contextWindow ?? data?.contextWindow ?? null;
+  const ctxInfo = data?.context ?? null;
+  const percent = ctxInfo?.percent ?? data?.contextUsage?.percent ?? null;
+  const used = ctxInfo?.tokens ?? data?.contextUsage?.tokens ?? null;
+  const win = ctxInfo?.contextWindow ?? data?.contextUsage?.contextWindow ?? null;
+  const contextSource = ctxInfo?.source ?? 'unknown';
+  const measuredTokens = ctxInfo?.measuredTokens ?? null;
+  const estimatedTokens = ctxInfo?.estimatedTokens ?? ctxInfo?.tokens ?? null;
+  const autoCompactThreshold = ctxInfo?.autoCompactThreshold ?? null;
+  const autoCompactPercent = ctxInfo?.autoCompactPercent ?? null;
+  const compactionEnabled = ctxInfo?.compactionEnabled ?? true;
+  const reserveTokens = ctxInfo?.reserveTokens ?? null;
+  const keepRecentTokens = ctxInfo?.keepRecentTokens ?? null;
+  const nearAutoCompact =
+    used != null && autoCompactThreshold != null && used >= autoCompactThreshold;
+  const usedColor =
+    nearAutoCompact || (percent ?? 0) >= 80
+      ? 'rgb(var(--od-red))'
+      : (percent ?? 0) >= 50 ||
+          (autoCompactPercent != null && (percent ?? 0) >= autoCompactPercent * 0.8)
+        ? 'rgb(var(--od-yellow))'
+        : 'rgb(var(--od-green))';
+  const sourceText =
+    contextSource === 'measured'
+      ? t.contextDetailSourceMeasured
+      : contextSource === 'estimated'
+        ? t.contextDetailSourceEstimated
+        : t.contextDetailSourceUnknown;
+  const sourceBadge =
+    contextSource === 'measured'
+      ? t.contextDetailMeasured
+      : contextSource === 'estimated'
+        ? t.contextDetailEstimated
+        : '--';
 
   // 缓存命中率 = cacheRead / (input + cacheRead)
   const cacheHitRate = useMemo(() => {
@@ -224,9 +254,7 @@ export default function ContextDetailModal({ onClose }: { onClose: () => void })
           <div className="flex items-center gap-2">
             {updatedAt && (
               <span className="text-xs text-od-text-dim">
-                {t.contextDetailUpdatedAt(
-                  updatedAt.toLocaleTimeString('zh-CN', { hour12: false })
-                )}
+                {t.contextDetailUpdatedAt(updatedAt.toLocaleTimeString('zh-CN', { hour12: false }))}
               </span>
             )}
             <button
@@ -256,34 +284,92 @@ export default function ContextDetailModal({ onClose }: { onClose: () => void })
             <div className="mb-4">
               <h3 className="mb-2 text-xs font-semibold text-od-text">{t.contextDetailUsage}</h3>
               <div className="space-y-2 rounded border border-od-border bg-od-bg-dark p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-od-text-dim">{t.contextDetailUsed}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-od-text-dim">
+                    {t.contextDetailUsed}
+                    <span className="rounded bg-od-bg-hover px-1.5 py-0.5 font-mono text-[0.7rem] text-od-text-dim">
+                      {sourceBadge}
+                    </span>
+                  </span>
                   <span className="font-mono text-od-text-bright">
                     {used !== null ? fmt(used) : '--'}
                     {win ? ` / ${fmt(win)}` : ''}
                     {percent !== null && (
                       <span
-                        className={`ml-2 ${percent >= 80 ? 'text-od-red' : percent >= 50 ? 'text-od-yellow' : 'text-od-green'}`}
+                        className={`ml-2 ${nearAutoCompact || percent >= 80 ? 'text-od-red' : percent >= 50 ? 'text-od-yellow' : 'text-od-green'}`}
                       >
                         {percent.toFixed(0)}%
                       </span>
                     )}
                   </span>
                 </div>
-                {/* 进度条 */}
-                <div className="h-1.5 overflow-hidden rounded-full bg-od-bg-hover">
+                {/* 进度条 + 自动压缩阈值刻度 */}
+                <div className="relative h-1.5 overflow-visible rounded-full bg-od-bg-hover">
                   <div
                     className="h-full transition-all"
                     style={{
                       width: `${Math.min(100, percent ?? 0)}%`,
-                      background:
-                        (percent ?? 0) >= 80
-                          ? 'rgb(var(--od-red))'
-                          : (percent ?? 0) >= 50
-                            ? 'rgb(var(--od-yellow))'
-                            : 'rgb(var(--od-green))'
+                      background: usedColor,
+                      borderRadius: 9999
                     }}
                   />
+                  {autoCompactPercent != null &&
+                    autoCompactPercent > 0 &&
+                    autoCompactPercent < 100 && (
+                      <div
+                        className="absolute -top-1 h-3.5 w-0.5 bg-od-yellow"
+                        style={{ left: `${Math.min(100, autoCompactPercent)}%` }}
+                        title={`${t.contextDetailAutoCompact}: ${fmt(autoCompactThreshold ?? 0)} (${autoCompactPercent.toFixed(0)}%)`}
+                      />
+                    )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.7rem] text-od-text-dim">
+                  {(measuredTokens != null || contextSource === 'measured') && (
+                    <span>
+                      {t.contextDetailMeasured}:{' '}
+                      <span className="font-mono text-od-text">
+                        {measuredTokens != null ? fmt(measuredTokens) : '--'}
+                      </span>
+                    </span>
+                  )}
+                  {estimatedTokens != null && (
+                    <span>
+                      {t.contextDetailEstimated}:{' '}
+                      <span className="font-mono text-od-text">{fmt(estimatedTokens)}</span>
+                    </span>
+                  )}
+                  <span className="text-od-text-dim/80">{sourceText}</span>
+                </div>
+                {/* 容量与压缩阈值 */}
+                <div className="space-y-1 border-t border-od-border pt-2 text-od-text-dim">
+                  {compactionEnabled && autoCompactThreshold != null ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span>
+                        {t.contextDetailAutoCompact}
+                        <span className="ml-1 opacity-70">
+                          （{t.contextDetailAutoCompactDesc}）
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-mono text-od-text">
+                        {fmt(autoCompactThreshold)}
+                        {autoCompactPercent != null ? ` · ${autoCompactPercent.toFixed(0)}%` : ''}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-od-text-dim">{t.contextDetailCompactionOff}</div>
+                  )}
+                  {reserveTokens != null && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{t.contextDetailReserve}</span>
+                      <span className="font-mono text-od-text">{fmt(reserveTokens)}</span>
+                    </div>
+                  )}
+                  {keepRecentTokens != null && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{t.contextDetailKeepRecent}</span>
+                      <span className="font-mono text-od-text">{fmt(keepRecentTokens)}</span>
+                    </div>
+                  )}
                 </div>
                 {/* 统计 */}
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 pt-1 text-od-text-dim">

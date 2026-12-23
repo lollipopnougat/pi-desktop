@@ -35,7 +35,8 @@ export function registerMcpIpc(ctx: PiBridgeContext) {
       return { ok: false, error: 'pi-browser 是内置服务保留名称' };
     }
     saveMcpConfig(config);
-    return { ok: true };
+    const sync = await mcpManager.reloadConfig().catch(() => undefined);
+    return { ok: true, ...(sync ? { sync } : {}) };
   });
 
   // 读取项目级 MCP 配置（<cwd>/.mcp.json）
@@ -62,7 +63,8 @@ export function registerMcpIpc(ctx: PiBridgeContext) {
     }
     const projectMcpPath = path.join(targetCwd || ctx.cwd, '.mcp.json');
     fs.writeFileSync(projectMcpPath, JSON.stringify(config, null, 2), 'utf-8');
-    return { ok: true };
+    const sync = await mcpManager.reloadConfig().catch(() => undefined);
+    return { ok: true, ...(sync ? { sync } : {}) };
   });
 
   // 连接单个服务器
@@ -82,7 +84,8 @@ export function registerMcpIpc(ctx: PiBridgeContext) {
   });
   ipcMain.handle('pi:setMcpAutoConnect', async (_e, v: boolean) => {
     mcpManager.setAutoConnect(v);
-    return { ok: true };
+    const connected = v ? await mcpManager.connectEnabledServers().catch(() => []) : [];
+    return { ok: true, connected };
   });
 
   // 获取所有服务器状态
