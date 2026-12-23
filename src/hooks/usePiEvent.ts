@@ -56,6 +56,13 @@ export function usePiEventSubscription() {
       if (!isCurrentSession(event)) return;
       switch (event.type) {
         // === Agent lifecycle ===
+        case 'session_title_updated':
+          usePiStore.getState().bumpSessionVersion();
+          if (usePiStore.getState().sessionId === event.sessionId) {
+            usePiStore.setState({ sessionName: event.title });
+          }
+          break;
+
         case 'agent_start':
           setStreaming(true);
           // 打点本轮回复开始时间（从用户点击发送 → 回答结束）
@@ -81,6 +88,12 @@ export function usePiEventSubscription() {
           usePiStore.getState().refreshStats();
           break;
         }
+
+        // 同模型元数据热更新（设置页改了 contextWindow 等，模型 id 未变、没有 model 切换事件）：
+        // 立即重拉 stats，让上下文占用百分比/窗口大小跟上新容量。
+        case 'model_metadata_changed':
+          usePiStore.getState().refreshStats();
+          break;
 
         // === Messages ===
         case 'message_start':

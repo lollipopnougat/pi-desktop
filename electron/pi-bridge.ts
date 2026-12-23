@@ -25,6 +25,8 @@ import { registerMcpIpc } from './ipc/mcp-ipc';
 import { registerGoalIpc } from './ipc/goal-ipc';
 import { registerPlanIpc } from './ipc/plan-ipc';
 import { registerSettingsIpc, readUiSettingsForMain } from './ipc/settings-ipc';
+import { registerComposerIpc } from './ipc/composer-ipc';
+import { registerFileHistoryIpc } from './ipc/file-history-ipc';
 import { registerMemoryIpc } from './ipc/memory-ipc';
 import { registerGitIpc } from './ipc/git-ipc';
 import { registerGitAiIpc } from './ipc/git-ai-ipc';
@@ -38,6 +40,8 @@ import { readWebSearchConfig } from './web-search/config';
 import { registerLogsIpc } from './ipc/logs-ipc';
 import { logAgentEvent } from './logs/agent-events';
 import { logAppEvent } from './logs/channel-logs';
+import { refreshSessionModelFromRegistry } from './session-model-refresh';
+import { onUntrustedHookNotice, type UntrustedHookNotice } from './hooks/workspace-trust';
 import { normalizeLogConfig, setLogConfig } from './logs/logger';
 import { installImageGuard } from './media/image-guard';
 import { reconcileQueuedMessages } from './queued-messages';
@@ -78,6 +82,10 @@ import { SUBAGENT_TASK_TOOL } from './subagents/tools';
 import { BackgroundTaskController } from './background-tasks/controller';
 import { backgroundTaskExtensionFactory } from './background-tasks/extension';
 import { hookExtensionFactory } from './hooks/extension';
+import { compactionExtensionFactory } from './compaction/extension';
+import { interruptionExtensionFactory } from './interruption/extension';
+import { fileHistoryExtensionFactory } from './file-history/extension';
+import { maybeGenerateSessionTitle } from './auto-title';
 import { gitAiExtensionFactory } from './git-ai/extension';
 import { app } from 'electron';
 import { getAgentDir, getSessionDir } from './provider-config';
@@ -274,7 +282,11 @@ export class PiBridge {
       current: () => slot.session,
       cwd: () => slot.cwd,
       sendSessionEvent: (channel, payload) => this.sendSessionEventFor(slot, channel, payload),
-      setPlanMode: (enabled) => this.setPlanModeFor(slot, enabled)
+      setPlanMode: (enabled) => this.setPlanModeFor(slot, enabled),
+      isPlanActive: () => {
+        const phase = slot.planController?.currentPhase;
+        return phase === 'planning' || phase === 'executing';
+      }
     };
   }
 
@@ -606,11 +618,14 @@ export class PiBridge {
    * 渲染进程回传审批决策：按 id 找回所属槽——后台会话的审批不能被焦点槽的控制器结算
    * （那会拒绝/放行错工具，并且真正的请求永远挂在那里）。找不到映射时退回焦点槽兜底。
    */
-  resolvePermissionRequest(id: string, decision: unknown): boolean {
+  resolvePermissionRequest(id: string, decision: unknown, denyReason?: unknown): boolean {
     const slot = this.permissionRequestSlots.get(id);
     this.permissionRequestSlots.delete(id);
-    if (slot) return slot.permissionController?.resolvePermission(id, decision) ?? false;
-    return this.permissionController?.resolvePermission(id, decision) ?? false;
+    const ctrl = slot?.permissionController ?? this.permissionController;
+    if (!ctrl) return false;
+    // 未传拒绝原因时保持两参调用，兼容已有调用/测试替身对参数个数的断言
+    if (denyReason === undefined) return ctrl.resolvePermission(id, decision);
+    return ctrl.resolvePermission(id, decision, denyReason);
   }
 
   /**
@@ -934,7 +949,13 @@ export class PiBridge {
             // 用户生命周期钩子（~/.pi-desktop/hooks.json）：PreToolUse/PostToolUse/SessionStart/Stop
             hookExtensionFactory(),
             // git-ai 改动溯源：edit/write/bash 的 checkpoint 上报（git-ai log/blame 归属 AI 改动）
-            gitAiExtensionFactory()
+            gitAiExtensionFactory(),
+            // 增强压缩：自定义指令 / TODO 保留 / 恢复指针 / 摘要校验与缩量重试
+            compactionExtensionFactory(),
+            // 中断提醒：abort 后下一轮注入隐藏 system-reminder
+            interruptionExtensionFactory(),
+            // 文件历史快照：write/edit 前备份，支持「还原本轮」
+            fileHistoryExtensionFactory()
           ]
         }
       });
@@ -1169,6 +1190,22 @@ export class PiBridge {
     }
   }
 
+  /** 首轮结束后自动生成会话标题（不覆盖已有标题；失败静默） */
+  private async generateSessionTitle(slot: SessionSlot): Promise<void> {
+    const session = slot.session;
+    if (!session) return;
+    const title = await maybeGenerateSessionTitle({
+      session,
+      modelRuntime: this.modelRuntime
+    });
+    if (!title || slot.session !== session) return;
+    slot.deliver(
+      { type: 'session_title_updated', sessionId: session.sessionId, title } as any,
+      slot.identity()
+    );
+    this.scheduleSessionSlotsEmit();
+  }
+
   private rebind(slot: SessionSlot = this.focusedSlot()) {
     slot.unsubscribe?.();
     slot.unsubscribe = null;
@@ -1190,7 +1227,10 @@ export class PiBridge {
       else if (event.type === 'agent_settled') slot.runStartedAt = null;
       if (event.type === 'agent_end' && this.focusedKey !== slot.key) slot.unread = true;
       this.scheduleSessionSlotsEmit();
-      if (event.type === 'agent_end') this.drainPendingPrompts();
+      if (event.type === 'agent_end') {
+        this.drainPendingPrompts();
+        void this.generateSessionTitle(slot);
+      }
       if (event.type === 'message_update') {
         // 高频增量：只留最新一条，定时冲刷（见 SessionSlot.queueMessageUpdate）
         slot.queueMessageUpdate(event, identity);
@@ -1226,11 +1266,19 @@ export class PiBridge {
     this.setPlanModeFor(this.focusedSlot(), enabled);
   }
 
-  /** 指定槽的 plan 模式切换：goal/plan 互斥；退出 plan 后让本槽的 goal 重新拿回工具可见性 */
+  /**
+   * 指定槽的 plan 模式切换：goal/plan 互斥且 plan 优先。
+   * 进入 plan 时由主进程暂停 active goal（不能只靠渲染进程——`/goal`、节点切换、恢复的会话
+   * 都可能绕过 UI 路径）；退出 plan 后让本槽的 goal 重新拿回工具可见性。
+   */
   private setPlanModeFor(slot: SessionSlot, enabled: boolean): void {
-    if (enabled) slot.planController?.enterPlanning();
-    else slot.planController?.exitToIdle();
-    if (!enabled) slot.goalController?.refreshGoalToolVisibility();
+    if (enabled) {
+      slot.planController?.enterPlanning();
+      slot.goalController?.pauseForPlan?.();
+    } else {
+      slot.planController?.exitToIdle();
+      slot.goalController?.refreshGoalToolVisibility();
+    }
   }
 
   /**
@@ -1354,8 +1402,44 @@ export class PiBridge {
     this.syncSubagentTools(slot);
   }
 
+  /**
+   * 供应商/模型元数据变更后（保存/删除自定义 provider、刷新供应商清单），
+   * 把所有已存在会话槽的当前模型对象热更新为 registry 里的新对象：
+   * contextWindow 等元数据即时生效，不改变会话的 provider/id，不产生模型切换标记。
+   * 返回实际更新的槽数。
+   */
+  /** 未信任的项目钩子被事件命中时，推给焦点会话（同 cwd）的输入框图标；不推后台槽 */
+  private notifyHookUntrusted(notice: UntrustedHookNotice): void {
+    const focused = this.focusedSlot();
+    if (!focused?.session || this.focusedKey !== focused.key) return;
+    const norm = (p: string) => {
+      const r = path.resolve(p).replace(/[/\\]+$/, '');
+      return process.platform === 'win32' ? r.toLowerCase() : r;
+    };
+    if (norm(focused.cwd) !== norm(notice.cwd)) return;
+    this.sendSessionEventFor(focused, 'pi:hookUntrusted', notice);
+  }
+
+  resyncSessionModelMetadata(): number {
+    let changed = 0;
+    for (const slot of this.slots.values()) {
+      const session = slot.session;
+      if (!session) continue;
+      if (!refreshSessionModelFromRegistry(session, this.modelRuntime)) continue;
+      changed += 1;
+      // 模型的 input 能力（是否支持视觉）可能随配置变化，read_img 可见性跟着重算
+      this.syncReadImgTool(slot);
+      // 焦点会话：让渲染端立即重拉 stats（上下文百分比/窗口大小），不等 5s 轮询
+      if (this.focusedKey === slot.key) {
+        this.sendSessionEventFor(slot, 'pi:event', { type: 'model_metadata_changed' });
+      }
+    }
+    return changed;
+  }
+
   registerHandlers() {
     if (this.handlersRegistered) return;
+    onUntrustedHookNotice((notice) => this.notifyHookUntrusted(notice));
     registerSessionIpc(this);
     registerModelIpc(this);
     registerClassifierIpc(this);
@@ -1366,6 +1450,8 @@ export class PiBridge {
     registerGoalIpc(this);
     registerPlanIpc(this);
     registerSettingsIpc(this);
+    registerComposerIpc();
+    registerFileHistoryIpc();
     registerStatisticsIpc();
     registerMemoryIpc(this);
     registerGitIpc(this);

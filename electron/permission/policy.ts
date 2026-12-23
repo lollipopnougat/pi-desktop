@@ -25,14 +25,11 @@
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { matchDangerousCommand } from './dangerous-command';
 
 /** 权限策略 */
 export type PermissionPolicy =
-  | 'ask-all'
-  | 'auto-safe'
-  | 'classifier-auto'
-  | 'reviewer-auto'
-  | 'allow-all';
+  'ask-all' | 'auto-safe' | 'classifier-auto' | 'reviewer-auto' | 'allow-all';
 
 export const PERMISSION_POLICIES: PermissionPolicy[] = [
   'ask-all',
@@ -288,11 +285,7 @@ export function normalizeReviewerApprovalConfig(v: unknown): ReviewerApprovalCon
     out.providerId = providerId;
     out.modelId = modelId;
   }
-  const timeoutMs = clampNumber(
-    raw.timeoutMs,
-    REVIEWER_TIMEOUT_MIN_MS,
-    REVIEWER_TIMEOUT_MAX_MS
-  );
+  const timeoutMs = clampNumber(raw.timeoutMs, REVIEWER_TIMEOUT_MIN_MS, REVIEWER_TIMEOUT_MAX_MS);
   if (timeoutMs !== undefined) out.timeoutMs = Math.round(timeoutMs);
   if (raw.onFailure === 'ask-user' || raw.onFailure === 'deny') out.onFailure = raw.onFailure;
   const maxDenials = clampNumber(raw.maxConsecutiveDenials, 0, REVIEWER_MAX_DENIALS_LIMIT);
@@ -482,6 +475,8 @@ export interface DangerousBashCheck {
   category: DangerousBashCategory;
   /** 命中的规则说明（展示给用户的风险描述） */
   reason: string;
+  /** 结构化匹配器命中的规则 id（如 remove-critical-path / git-push-force）；正则规则为空 */
+  ruleId?: string;
 }
 
 /** 危险检测的宽松度（预留：后续设置页可配） */
@@ -493,30 +488,21 @@ export interface DangerousBashConfig {
 }
 
 /**
- * 内置危险命令 denylist。两层结构：
+ * 内置危险命令 denylist。三层结构：
  *
- * 1. COMMAND_RULES（单元级，锚定命令位）：作用于单个命令单元剥掉 VAR=/sudo 前缀后的
- *    首个 token（命令名）。只匹配命令名本身，不看参数 —— 参数不管是什么，这个命令
- *    本身就具有毁灭潜力（dd 任意形态、sudo 提权、格式化等）。
+ * 1. STRUCTURAL（dangerous-command.ts，单元级结构化匹配）：按 shell 词法切出 invocation、
+ *    解析有限选项后匹配规则 —— rm 递归/强制/批量/glob、find -delete、git reset --hard /
+ *    clean -f / push --force / checkout|restore 丢改动、rsync --delete、dd/mkfs/mount 等
+ *    系统存储命令、shutdown/reboot/...、CMD rd|del|erase、robocopy /MIR、sudo/doas 包装器。
+ *    它能正确处理引号、跨行、包装器与选项交错，是首选检测；未命中/解析不了则落回下面两层。
  * 2. UNIT_REGEX_RULES（单元级，参数敏感）：作用于单个命令单元的完整文本，
- *    需要结合参数判断（rm -rf、git push --force、chmod -R 777 等）。
+ *    覆盖结构化文法之外的形态（chmod -R、kill -9、mv/cp 覆盖系统目录、curl|sh 等）。
  * 3. FULL_COMMAND_RULES（整命令级）：跨管道/跨单元的形态，拆单元后会失配
  *    （curl | sh 远程代码执行、fork 炸弹、> /dev/sda 重定向），在整条命令文本上匹配。
  *
  * 所有正则的命令位都用 (^|[\s;&|(]) 锚定，避免误匹配路径中含同名子串
  * （如 /usr/bin/format 或文件名 shredder）。
  */
-const DANGEROUS_COMMAND_NAMES: { category: DangerousBashCategory; name: RegExp }[] = [
-  // dd：磁盘/设备级覆写（任意 dd 参数形态都有毁灭潜力）
-  { category: 'disk-write', name: /dd/ },
-  // 格式化/分区/覆写工具
-  {
-    category: 'disk-write',
-    name: /mkfs(\.[a-z0-9]+)?|diskutil|fdisk|parted|gparted|shred/
-  },
-  // 系统电源/进程批量操作
-  { category: 'self-modify', name: /shutdown|reboot|halt|poweroff|killall|pkill/ }
-];
 
 /** 单元级参数敏感规则（作用于剥前缀后的完整单元文本） */
 const DANGEROUS_UNIT_RULES: { category: DangerousBashCategory; pattern: RegExp }[] = [
@@ -608,18 +594,8 @@ function checkDangerousBashUnit(unit: string, extraPrefixes?: string[]): Dangero
   }
   const first = tokens[j] ?? tokens[i];
 
-  // ① 命令名级：任意参数形态都危险（dd/sudo/mkfs/...）
-  for (const rule of DANGEROUS_COMMAND_NAMES) {
-    if (rule.name.test(first)) {
-      return {
-        dangerous: true,
-        category: rule.category,
-        reason: `命中危险命令规则（${rule.category}）`
-      };
-    }
-  }
-
-  // ② 单元级参数敏感规则（剥前缀后的完整文本）
+  // ① 单元级参数敏感规则（剥前缀后的完整文本）；命令名级与结构化规则由
+  // matchDangerousCommand 先行处理（dd/mkfs/sudo/rm/find/git/rsync/...）
   const stripped = tokens.slice(i).join(' ');
   for (const rule of DANGEROUS_UNIT_RULES) {
     if (rule.pattern.test(stripped)) {
@@ -655,7 +631,17 @@ export function checkDangerousBashCommand(
   command: string,
   config?: DangerousBashConfig
 ): DangerousBashCheck | null {
-  // 先跑整命令级规则（跨管道形态）
+  // 首选：结构化命令匹配（引号/包装器/选项文法，ZCode guarded 规则集）
+  const structural = matchDangerousCommand(command);
+  if (structural) {
+    return {
+      dangerous: true,
+      category: structural.category,
+      reason: structural.reason,
+      ruleId: structural.ruleId
+    };
+  }
+  // 兜底：整命令级规则（跨管道形态）
   for (const rule of DANGEROUS_FULL_COMMAND_RULES) {
     if (rule.pattern.test(command)) {
       return {

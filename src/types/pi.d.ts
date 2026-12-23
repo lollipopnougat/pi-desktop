@@ -19,6 +19,19 @@ import type { ModelPreset } from './model-preset';
 import type { UsageStatistics, UsageStatisticsQuery } from './usage-statistics';
 import type { ShortcutMap } from '../lib/shortcuts';
 
+/** 持久化权限规则（~/.pi-desktop/permission-rules.json） */
+export interface PermissionRule {
+  id: string;
+  tool: string;
+  pattern: string;
+  action: 'allow' | 'deny';
+}
+
+export interface PermissionRuleSuggestion {
+  tool: string;
+  pattern: string;
+}
+
 /** 随消息发送的图片（等同 pi-ai 的 ImageContent） */
 export interface PromptImage {
   type: 'image';
@@ -635,6 +648,21 @@ interface SessionState extends SessionIdentity {
   cwd: string;
 }
 
+/** 上下文占用口径（实测 usage + 估算补足）与自动压缩阈值 */
+interface ContextUsageInfo {
+  tokens: number | null;
+  contextWindow: number | null;
+  percent: number | null;
+  source: 'measured' | 'estimated' | 'unknown';
+  measuredTokens: number | null;
+  estimatedTokens: number | null;
+  autoCompactThreshold: number | null;
+  autoCompactPercent: number | null;
+  compactionEnabled: boolean;
+  reserveTokens: number;
+  keepRecentTokens: number;
+}
+
 /** getContextDetail 返回：上下文详情面板数据 */
 interface ContextDetail {
   /** 完整消息历史（结构复杂，面板上仅需访问 role/content 等公共字段） */
@@ -645,6 +673,7 @@ interface ContextDetail {
     contextWindow: number;
     percent: number | null;
   } | null;
+  context?: ContextUsageInfo;
   tokens: {
     input: number;
     output: number;
@@ -820,6 +849,8 @@ export type HookEvent =
   | 'thinking_level_select';
 
 /** 生命周期钩子配置（~/.pi-desktop/hooks.json） */
+export type HookFailurePolicy = 'continue' | 'block';
+
 export interface HookConfig {
   id: string;
   event: HookEvent;
@@ -828,7 +859,49 @@ export interface HookConfig {
   command: string;
   /** 超时秒数 */
   timeoutSec: number;
+  /** 工具名匹配器（仅 tool_call/tool_result）：空/* 全部，a|b 精确列表，其它为正则 */
+  matcher: string;
+  /** 钩子执行失败（spawn 失败/超时/非 0 退出码）策略，默认 continue */
+  onError: HookFailurePolicy;
+  /** 观察型事件是否后台执行（不等待完成）；阻止/改写事件忽略 */
+  async: boolean;
   enabled: boolean;
+}
+
+export type WorkspaceHookTrustState = 'trusted' | 'untrusted' | 'changed' | 'untrustable';
+
+/** 项目级钩子（<cwd>/.pi-desktop/hooks.json）单条信任状态 */
+export interface WorkspaceHookStatus {
+  hook: HookConfig;
+  key: string;
+  digest: string;
+  /** 是否识别为直接调用 workspace 内的入口脚本（内容绑定） */
+  scriptBound: boolean;
+  scriptRel?: string;
+  scriptPath?: string;
+  /** 声明级信任的说明（不检查被调用的脚本） */
+  hint?: string;
+  error?: string;
+  trustState: WorkspaceHookTrustState;
+}
+
+export interface WorkspaceHooksInfo {
+  cwd: string;
+  workspaceIdentity: string;
+  hooks: WorkspaceHookStatus[];
+  /** 信任存储损坏等诊断信息（此时全部按未信任处理） */
+  storeError?: string;
+  unreadCount: number;
+}
+
+export interface HookUntrustedNotice {
+  cwd: string;
+  hookId: string;
+  hookName: string;
+  event: string;
+  reasonCode: 'untrusted' | 'digest_changed' | 'untrustable' | 'trust_store_corrupt';
+  reason: string;
+  timestamp: number;
 }
 
 /** MCP 服务器配置 */
@@ -1197,6 +1270,8 @@ interface DangerousBashCheck {
     | 'self-modify'
     | 'unknown';
   reason: string;
+  /** 结构化匹配器命中的规则 id（可选，正则规则为空） */
+  ruleId?: string;
 }
 
 /** ask 工具的用户回答 */
@@ -1257,6 +1332,8 @@ export interface PiAPI {
   getTree(): Promise<SessionTreeResult | null>;
   getSessionEntry(entryId: string): Promise<any>;
   navigateTree(id: string, summarize?: boolean): Promise<void>;
+  /** 当前分支上是否找到对应 timestamp 的用户消息 entry（编辑上一条消息用） */
+  findUserMessageEntry(timestamp: number): Promise<string | null>;
   setSessionName(name: string): Promise<void>;
   exportHtml(path?: string): Promise<{ sessionFile: string; outputPath?: string } | null>;
 
@@ -1296,7 +1373,7 @@ export interface PiAPI {
   getTodoPhases(): Promise<{ phases: import('./store/pi-store').TodoPhase[]; found: boolean }>;
   getCommands(): Promise<CommandInfo[]>;
   getSessionInfo(): Promise<SessionInfoDetail>;
-  getSessionStats(): Promise<SessionStats | null>;
+  getSessionStats(): Promise<(SessionStats & { context?: ContextUsageInfo }) | null>;
   getUsageStatistics(
     query: UsageStatisticsQuery,
     requestId: string
@@ -1310,9 +1387,11 @@ export interface PiAPI {
     enabled?: boolean;
     reserveTokens?: number;
     keepRecentTokens?: number;
+    customInstructions?: string;
   }>;
   setCompactionEnabled(enabled: boolean): Promise<void>;
   setCompactionTokens(reserveTokens?: number, keepRecentTokens?: number): Promise<void>;
+  setCompactionInstructions(text: string): Promise<void>;
   /** 发送系统通知（turnEnd 对话轮次完成 / ask 模型提问）；主进程按通知设置 + 窗口聚焦裁决 */
   notify(kind: 'turnEnd' | 'ask', title: string, body?: string): Promise<void>;
   /** 读取全局自定义指令（~/.pi-desktop/AGENTS.md，无则空串） */
@@ -1382,6 +1461,27 @@ export interface PiAPI {
     branches: { name: string; current: boolean }[];
   }>;
   gitSwitchBranch(branch: string, cwd?: string): Promise<{ ok: boolean; error?: string }>;
+  gitWorktreeList(cwd?: string): Promise<{
+    installed: boolean;
+    isRepo: boolean;
+    worktrees: Array<{
+      path: string;
+      head: string;
+      branch: string | null;
+      detached: boolean;
+      bare: boolean;
+      isMain: boolean;
+    }>;
+  }>;
+  gitWorktreeAdd(
+    branch: string,
+    cwd?: string
+  ): Promise<{ ok: boolean; path?: string; branch?: string; error?: string }>;
+  gitWorktreeRemove(
+    worktreePath: string,
+    cwd?: string,
+    force?: boolean
+  ): Promise<{ ok: boolean; error?: string }>;
   /** 在当前项目执行 `git init`（非 Git 项目一键建仓库） */
   gitInit(cwd?: string): Promise<{ ok: boolean; error?: string }>;
   /** 跨平台取路径最后一段（项目名/目录名），等价于 node path.basename */
@@ -1430,11 +1530,18 @@ export interface PiAPI {
   ): Promise<{ ok: boolean; config?: ReviewerApprovalConfig; error?: string }>;
   /** 拉最近的评审结论（新的在前；切换会话/刷新后主动补一次） */
   getRecentPermissionReviews(): Promise<PermissionReviewNotice[]>;
-  /** 回传审批决策（allow-session = 本次会话内同名工具自动放行） */
+  /** 回传审批决策（allow-session = 本次会话内同名工具自动放行；allow-rule/deny-rule = 写入持久化规则） */
   permissionResponse(
     id: string,
-    decision: 'allow' | 'deny' | 'allow-session'
+    decision: 'allow' | 'deny' | 'allow-session' | 'allow-rule' | 'deny-rule',
+    denyReason?: string
   ): Promise<{ ok: boolean }>;
+  /** 查询持久化权限规则 */
+  getPermissionRules(): Promise<PermissionRule[]>;
+  /** 设置持久化权限规则（整表保存，主进程规范化） */
+  setPermissionRules(
+    rules: PermissionRule[]
+  ): Promise<{ ok: boolean; rules?: PermissionRule[]; error?: string }>;
   /** 查询本会话内已「本次会话允许」的工具名列表 */
   getSessionAllowedTools(): Promise<string[]>;
   /** 撤销「本次会话允许」状态（恢复逐次审批） */
@@ -1452,6 +1559,8 @@ export interface PiAPI {
         classifier?: ClassifierApprovalVerdict;
         /** reviewer-auto 策略回退人工时的原因（超时/未配模型/熔断/风险地板） */
         reviewerNote?: string;
+        /** 可一键写入持久化权限规则的命令前缀建议 */
+        ruleSuggestion?: PermissionRuleSuggestion;
       },
       identity: SessionIdentity
     ) => void
@@ -1460,6 +1569,44 @@ export interface PiAPI {
   onPermissionReview(
     cb: (notice: PermissionReviewNotice, identity: SessionIdentity) => void
   ): () => void;
+
+  // === Composer 草稿/输入历史持久化（~/.pi-desktop/composer-state.json） ===
+  getComposerState(sessionId: string | null): Promise<{
+    draft?: string;
+    longText?: string | null;
+    history?: string[];
+    updatedAt?: number;
+  } | null>;
+  setComposerState(
+    sessionId: string | null,
+    patch: { draft?: string; longText?: string | null; history?: string[] }
+  ): Promise<{ ok: boolean }>;
+
+  // === 文件历史快照（~/.pi-desktop/file-history/） ===
+  getFileHistory(sessionId: string | null): Promise<
+    Array<{
+      turnId: string;
+      startedAt: number;
+      files: Array<{
+        path: string;
+        existed: boolean;
+        backupFile?: string;
+        toolName: string;
+        toolCallId?: string;
+        at: number;
+      }>;
+    }>
+  >;
+  restoreFileHistory(
+    sessionId: string | null,
+    options?: { paths?: string[]; turnId?: string }
+  ): Promise<{
+    ok?: boolean;
+    restored: string[];
+    removed: string[];
+    errors: Array<{ path: string; error: string }>;
+    turnId?: string;
+  }>;
 
   // === UI Settings (persisted to ~/.pi-desktop/ui-config.json) ===
   getUiSettings(): Promise<UiSettings>;
@@ -1478,6 +1625,17 @@ export interface PiAPI {
     id: string,
     enabled: boolean
   ): Promise<{ ok: boolean; hook?: HookConfig; error?: string }>;
+  /** 项目级 hooks（<cwd>/.pi-desktop/hooks.json）及逐条信任状态 */
+  getWorkspaceHooks(cwd: string): Promise<WorkspaceHooksInfo | null>;
+  /** 逐条信任项目钩子（记录 workspaceIdentity + digest；入口脚本缺失/不可读时拒绝） */
+  trustWorkspaceHook(
+    cwd: string,
+    hookId: string
+  ): Promise<{ ok: boolean; error?: string; status?: WorkspaceHookStatus }>;
+  /** 清空当前工作区未读的未信任钩子命中通知 */
+  markHookNoticesRead(cwd: string): Promise<{ ok: boolean }>;
+  /** 订阅未信任项目钩子被事件命中（输入框未读圆点） */
+  onHookUntrusted(cb: (notice: HookUntrustedNotice) => void): () => void;
   /** 可用视觉模型列表（已鉴权且支持图片输入） */
   getVisionModels(): Promise<VisionModelInfo[]>;
 
@@ -1550,11 +1708,14 @@ export interface PiAPI {
 
   // === MCP ===
   getMcpConfig(): Promise<McpConfig>;
-  saveMcpConfig(config: McpConfig): Promise<{ ok: boolean; error?: string }>;
+  saveMcpConfig(config: McpConfig): Promise<{ ok: boolean; error?: string; sync?: any }>;
   /** 读取项目级 MCP 配置（<cwd>/.mcp.json） */
   getProjectMcpConfig(cwd?: string): Promise<McpConfig>;
   /** 保存项目级 MCP 配置（<cwd>/.mcp.json） */
-  saveProjectMcpConfig(config: McpConfig, cwd?: string): Promise<{ ok: boolean; error?: string }>;
+  saveProjectMcpConfig(
+    config: McpConfig,
+    cwd?: string
+  ): Promise<{ ok: boolean; error?: string; sync?: any }>;
   connectMcpServer(name: string, entry: McpServerEntry): Promise<McpServerStatus>;
   disconnectMcpServer(name: string): Promise<{ ok: boolean }>;
   getMcpStatus(): Promise<McpServerStatus[]>;

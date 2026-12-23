@@ -508,6 +508,29 @@ export function registerSessionIpc(ctx: PiBridgeContext) {
     })
   );
 
+  // 查找当前分支 leaf 路径上指定 timestamp 的用户消息 entry id（供「编辑上一条消息」回退分支）
+  ipcMain.handle('pi:findUserMessageEntry', (_e, timestamp: number) => {
+    const sf = ctx.sessionFor().requireSession().sessionFile;
+    if (!sf) return null;
+    const sm = SessionManager.open(sf);
+    const entries = sm.getEntries() as any[];
+    const byId = new Map<string, any>(entries.map((entry) => [entry.id, entry]));
+    let cur: string | null = sm.getLeafId();
+    while (cur) {
+      const entry = byId.get(cur);
+      if (!entry) break;
+      if (
+        entry.type === 'message' &&
+        entry.message?.role === 'user' &&
+        Number(entry.message.timestamp) === Number(timestamp)
+      ) {
+        return entry.id as string;
+      }
+      cur = entry.parentId ?? null;
+    }
+    return null;
+  });
+
   ipcMain.handle('pi:setSessionName', async (_e, name: string) => {
     const sf = ctx.sessionFor().requireSession().sessionFile;
     if (sf) {

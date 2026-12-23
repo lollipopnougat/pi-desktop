@@ -268,6 +268,8 @@ export function registerModelIpc(ctx: PiBridgeContext & { modelRuntime: any }) {
       await ctx.modelRuntime?.refresh({ allowNetwork: true });
       // 模型目录可能更新，预设缓存作废
       presetCache = null;
+      // 已打开的会话也要立刻看到新的上下文窗口/输入能力，不必重启或等下一轮回复
+      ctx.resyncSessionModelMetadata?.();
       return { ok: true };
     } catch (err: any) {
       return { ok: false, error: String(err?.message || err) };
@@ -279,12 +281,14 @@ export function registerModelIpc(ctx: PiBridgeContext & { modelRuntime: any }) {
     await saveProviderConfig(config);
     // 重新读取 models.json，刷新 provider/model 列表
     await ctx.modelRuntime?.refresh({ allowNetwork: false });
+    ctx.resyncSessionModelMetadata?.();
   });
 
   ipcMain.handle('pi:removeProvider', async (_e, key: string) => {
     const { removeProviderConfig } = await import('../provider-config');
     await removeProviderConfig(key);
     await ctx.modelRuntime?.refresh({ allowNetwork: false });
+    ctx.resyncSessionModelMetadata?.();
   });
 
   // === 模型预设（SDK 内置模型目录，供自定义 Provider 的模型表单一键带出参数） ===

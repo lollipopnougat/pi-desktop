@@ -17,6 +17,7 @@ export interface UseMentionApi {
   mentionItems: MentionItem[];
   mentionIndex: number;
   mentionType: MentionType | null;
+  mentionQuery: string;
   listRef: React.RefObject<HTMLDivElement>;
   /** textarea onChange 时调：检测光标前是否命中触发词 */
   detect: (text: string, cursorPos: number) => void;
@@ -87,14 +88,15 @@ export function useMention(
   }, [mentionActive, mentionType, mentionQuery, commands]);
 
   // 候选变少时直接用钳制后的下标（不在 effect 里 setState，避免多余重渲染）
-  const activeIndex = mentionItems.length === 0 ? 0 : Math.min(mentionIndex, mentionItems.length - 1);
+  const activeIndex =
+    mentionItems.length === 0 ? 0 : Math.min(mentionIndex, mentionItems.length - 1);
 
-  // 选中项滚动到可见区
+  // 选中项滚动到可见区（列表里有分组标题，不能按 children 下标取）
   useEffect(() => {
     if (!mentionActive) return;
     const list = listRef.current;
     if (!list) return;
-    const el = list.children[activeIndex] as HTMLElement | undefined;
+    const el = list.querySelector<HTMLElement>(`[data-mention-index="${activeIndex}"]`);
     el?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, mentionActive]);
 
@@ -202,6 +204,7 @@ export function useMention(
     mentionItems,
     mentionIndex: activeIndex,
     mentionType,
+    mentionQuery,
     listRef,
     detect,
     onKeyDown,

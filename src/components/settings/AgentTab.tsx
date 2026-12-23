@@ -8,7 +8,7 @@ import WebSearchSection from './WebSearchSection';
 import SubagentsSection from './SubagentsSection';
 import { t } from '../../i18n/zh';
 import { usePiStore, type PendingSendMode, type PermissionPolicy } from '../../store/pi-store';
-import type { ClassifierModelInfo } from '../../types/pi';
+import type { ClassifierModelInfo, PermissionRule } from '../../types/pi';
 
 /** 决策模型下拉项的复合值分隔符（与主进程 classifier-ipc 的约定一致，模型 id 可能含 '/' 等字符） */
 const MODEL_KEY_SEP = '\u0000';
@@ -337,6 +337,11 @@ function PermissionSection() {
 
   const [safeTools, setSafeTools] = useState('');
   const [safeBashCommands, setSafeBashCommands] = useState('');
+  // 持久化权限规则（~/.pi-desktop/permission-rules.json）
+  const [permissionRules, setPermissionRules] = useState<PermissionRule[]>([]);
+  const [newRuleTool, setNewRuleTool] = useState('bash');
+  const [newRulePattern, setNewRulePattern] = useState('');
+  const [newRuleAction, setNewRuleAction] = useState<'allow' | 'deny'>('allow');
   // 决策模型自动审批（classifier-auto）：选中的判定模型 + 超时/置信度阈值
   const [classifierModels, setClassifierModels] = useState<ClassifierModelInfo[]>([]);
   const [classifierModelKey, setClassifierModelKey] = useState('');
@@ -365,6 +370,10 @@ function PermissionSection() {
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
+    window.pi
+      ?.getPermissionRules()
+      .then((list) => setPermissionRules(list ?? []))
+      .catch(() => {});
     window.pi
       ?.getClassifierApprovalConfig()
       .then((c) => {
@@ -464,9 +473,7 @@ function PermissionSection() {
         modelId: rvModelId || undefined,
         ...(reviewerTimeout.trim() ? { timeoutMs: Number(reviewerTimeout) } : {}),
         onFailure: reviewerOnFailure,
-        ...(reviewerMaxDenials.trim()
-          ? { maxConsecutiveDenials: Number(reviewerMaxDenials) }
-          : {}),
+        ...(reviewerMaxDenials.trim() ? { maxConsecutiveDenials: Number(reviewerMaxDenials) } : {}),
         ...(reviewerPolicy.trim() ? { extraPolicy: reviewerPolicy } : {}),
         readOnlyTools: reviewerReadOnly
       });
@@ -484,12 +491,32 @@ function PermissionSection() {
         setReviewerReadOnly(c.readOnlyTools !== false);
         setReviewerPolicy(c.extraPolicy ?? '');
       }
+      // 持久化权限规则
+      const res4 = await window.pi?.setPermissionRules(permissionRules);
+      if (res4 && !res4.ok) throw new Error(t.permissionRulesSaveFailed);
+      if (res4?.rules) setPermissionRules(res4.rules);
       showToast(t.permissionWhitelistSaved, { variant: 'success' });
     } catch (e: any) {
       showToast(e?.message || t.permissionWhitelistSaveFailed, { variant: 'error' });
     } finally {
       setSaving(false);
     }
+  };
+
+  const addPermissionRule = () => {
+    const tool = newRuleTool.trim();
+    const pattern = tool === 'bash' ? newRulePattern.trim() : '*';
+    if (!tool || !pattern) return;
+    setPermissionRules((prev) => [
+      ...prev,
+      {
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        tool,
+        pattern,
+        action: newRuleAction
+      }
+    ]);
+    setNewRulePattern('');
   };
 
   const textareaCls =
@@ -593,6 +620,83 @@ function PermissionSection() {
           />
         </div>
 
+        {/* 持久化权限规则（allow / deny） */}
+        <div>
+          <div className="mb-1.5">
+            <div className="text-sm text-od-text-bright">{t.permissionRulesLabel}</div>
+            <div className="text-xs text-od-text-dim">{t.permissionRulesDesc}</div>
+          </div>
+          <div className="space-y-1.5 rounded border border-od-border-light bg-od-bg px-2.5 py-2">
+            {permissionRules.length === 0 && (
+              <div className="text-xs text-od-text-dim">{t.permissionRulesEmpty}</div>
+            )}
+            {permissionRules.map((rule) => (
+              <div key={rule.id} className="flex items-center gap-2 text-xs">
+                <span
+                  className={`shrink-0 rounded px-1.5 py-0.5 ${
+                    rule.action === 'allow'
+                      ? 'bg-od-green/15 text-od-green'
+                      : 'bg-od-red/15 text-od-red'
+                  }`}
+                >
+                  {rule.action === 'allow'
+                    ? t.permissionRuleActionAllow
+                    : t.permissionRuleActionDeny}
+                </span>
+                <span className="shrink-0 font-medium text-od-text-bright">{rule.tool}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-od-text-dim">
+                  {rule.pattern}
+                </span>
+                <button
+                  onClick={() => setPermissionRules((prev) => prev.filter((r) => r.id !== rule.id))}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-od-text-dim hover:bg-od-bg-hover hover:text-od-red"
+                  title={t.permissionRuleDelete}
+                >
+                  <Icon name="close" size="xs" />
+                </button>
+              </div>
+            ))}
+            <div className="flex items-center gap-1.5 pt-1">
+              <input
+                value={newRuleTool}
+                onChange={(e) => setNewRuleTool(e.target.value)}
+                placeholder={t.permissionRuleToolPlaceholder}
+                spellCheck={false}
+                className="w-24 rounded border border-od-border-light bg-od-bg-alt px-2 py-1 text-xs text-od-text-bright placeholder:text-od-text-dim"
+              />
+              <input
+                value={newRuleTool.trim() === 'bash' ? newRulePattern : '*'}
+                onChange={(e) => setNewRulePattern(e.target.value)}
+                disabled={newRuleTool.trim() !== 'bash'}
+                placeholder={t.permissionRulePatternPlaceholder}
+                spellCheck={false}
+                className="min-w-0 flex-1 rounded border border-od-border-light bg-od-bg-alt px-2 py-1 font-mono text-xs text-od-text-bright placeholder:text-od-text-dim disabled:opacity-60"
+              />
+              <Dropdown
+                value={newRuleAction}
+                onChange={(v) => setNewRuleAction(v === 'deny' ? 'deny' : 'allow')}
+                triggerClassName={`${DROPDOWN_TRIGGER_CLASS} w-20`}
+                panelWidth="w-24"
+                ariaLabel={t.permissionRulesLabel}
+                options={[
+                  { value: 'allow', label: t.permissionRuleActionAllow },
+                  { value: 'deny', label: t.permissionRuleActionDeny }
+                ]}
+              />
+              <button
+                onClick={addPermissionRule}
+                disabled={
+                  !newRuleTool.trim() || (newRuleTool.trim() === 'bash' && !newRulePattern.trim())
+                }
+                className="shrink-0 rounded border border-od-border-light px-2 py-1 text-xs text-od-text-bright transition-colors hover:bg-od-bg-hover disabled:opacity-40"
+              >
+                {t.permissionRuleAdd}
+              </button>
+            </div>
+            <div className="text-xs leading-relaxed text-od-text-dim">{t.permissionRulesHint}</div>
+          </div>
+        </div>
+
         {/* 决策模型自动审批（classifier-auto） */}
         <div>
           <div className="text-sm text-od-text-bright">{t.permissionClassifierLabel}</div>
@@ -691,9 +795,7 @@ function PermissionSection() {
           <div className="mb-1.5 text-xs text-od-text-dim">{t.permissionReviewerDesc}</div>
           <div className="space-y-2 rounded border border-od-border-light bg-od-bg px-2.5 py-2">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-od-text-bright">
-                {t.permissionReviewerModelLabel}
-              </span>
+              <span className="text-xs text-od-text-bright">{t.permissionReviewerModelLabel}</span>
               <Dropdown
                 value={reviewerModelKey}
                 onChange={(v) => {
@@ -909,9 +1011,12 @@ function GlobalInstructionsSection() {
 }
 /** 上下文压缩配置 */
 function CompactionSection() {
+  const showToast = usePiStore((state) => state.showToast);
   const [enabled, setEnabled] = useState(true);
   const [reserveTokens, setReserveTokens] = useState('');
   const [keepRecentTokens, setKeepRecentTokens] = useState('');
+  const [customInstructions, setCustomInstructions] = useState('');
+  const [savingInstructions, setSavingInstructions] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -921,10 +1026,23 @@ function CompactionSection() {
         setEnabled(s.enabled ?? true);
         setReserveTokens(s.reserveTokens === undefined ? '' : String(s.reserveTokens));
         setKeepRecentTokens(s.keepRecentTokens === undefined ? '' : String(s.keepRecentTokens));
+        setCustomInstructions(s.customInstructions ?? '');
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
   }, []);
+
+  const saveInstructions = async () => {
+    setSavingInstructions(true);
+    try {
+      await window.pi.setCompactionInstructions(customInstructions);
+      showToast(t.compactionInstructionsSaved, { variant: 'success' });
+    } catch (e: any) {
+      showToast(e?.message || t.compactionInstructionsSaveFailed, { variant: 'error' });
+    } finally {
+      setSavingInstructions(false);
+    }
+  };
 
   const commitToggle = (v: boolean) => {
     setEnabled(v);
@@ -1009,6 +1127,29 @@ function CompactionSection() {
               onBlur={() => commitKeepRecentTokens(keepRecentTokens)}
               className={numberInputCls}
             />
+          </div>
+          {/* 自定义压缩指令 */}
+          <div className="space-y-1.5 pt-1 border-t border-od-border">
+            <div>
+              <div className="text-sm text-od-text-bright">{t.compactionInstructionsLabel}</div>
+              <div className="text-xs text-od-text-dim">{t.compactionInstructionsDesc}</div>
+            </div>
+            <textarea
+              value={customInstructions}
+              onChange={(e) => setCustomInstructions(e.target.value)}
+              placeholder={t.compactionInstructionsPlaceholder}
+              rows={3}
+              className="w-full resize-y rounded border border-od-border-light bg-od-bg px-2 py-1.5 text-xs text-od-text-bright placeholder:text-od-text-dim focus:border-transparent focus:shadow-none"
+            />
+            <div className="flex justify-end">
+              <button
+                onClick={saveInstructions}
+                disabled={savingInstructions}
+                className="rounded bg-od-accent px-2.5 py-1 text-xs text-od-white hover:bg-od-accent/80 active:bg-od-accent/65 disabled:opacity-60"
+              >
+                {savingInstructions ? <Icon name="spinner" spin /> : t.compactionInstructionsSave}
+              </button>
+            </div>
           </div>
         </div>
       )}

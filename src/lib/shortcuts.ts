@@ -46,6 +46,7 @@ export const SHORTCUT_ACTIONS = [
   { id: 'view.settings', category: 'view', defaultBinding: 'Mod+,' },
   { id: 'view.theme', category: 'view', defaultBinding: '' },
   // === 对话 ===
+  { id: 'chat.find', category: 'chat', defaultBinding: 'Mod+F' },
   { id: 'chat.focusInput', category: 'chat', defaultBinding: 'Mod+L' },
   { id: 'chat.stop', category: 'chat', defaultBinding: 'Mod+.' }
 ] as const satisfies readonly ShortcutAction[];

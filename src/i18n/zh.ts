@@ -206,6 +206,9 @@ export const t = {
   sessionInfoCommands: '扩展命令',
   copyPrompt: '复制系统提示词',
   mentionNoItems: '没有匹配项',
+  mentionGroupFiles: '文件',
+  mentionGroupSkills: '技能',
+  mentionGroupCommands: '命令',
   reload: '重新加载',
 
   // 聊天
@@ -217,6 +220,30 @@ export const t = {
   piLogoAnimationHint: '点击画面或按 Esc 返回',
   assistant: '助手',
   assistantStreaming: '助手 回答中…',
+  turnFoldSummary: (steps: number, sec: number) =>
+    `已完成工作 · ${steps} 个步骤 · 用时 ${sec}s（点击展开）`,
+  turnFoldSummaryNoDuration: (steps: number) => `已完成工作 · ${steps} 个步骤（点击展开）`,
+  turnFoldCollapse: '收起中间步骤',
+  turnFailedAbortedTitle: '本轮已中断',
+  turnFailedAbortedDesc:
+    '上一轮被中断，模型可能还没有完成全部步骤。可以点击继续让它核对状态后接着做。',
+  turnFailedAuthTitle: '认证失败',
+  turnFailedAuthDesc: '请检查模型供应商的 API Key 或权限配置，然后重试。',
+  turnFailedRateLimitTitle: '请求过于频繁或额度不足',
+  turnFailedRateLimitDesc: '供应商限流/额度耗尽，稍后重试或切换模型。',
+  turnFailedContextTitle: '上下文超出模型限制',
+  turnFailedContextDesc: '上下文窗口不足，请压缩上下文、减少附件或切换更大窗口的模型后重试。',
+  turnFailedNetworkTitle: '网络连接失败',
+  turnFailedNetworkDesc: '请求没有到达模型供应商或连接被中断，请检查网络/代理后重试。',
+  turnFailedServerTitle: '模型服务暂时不可用',
+  turnFailedServerDesc: '供应商服务端错误，稍后重试或切换模型。',
+  turnFailedGenericTitle: '本轮请求失败',
+  turnFailedGenericDesc: '请查看错误详情后重试。',
+  turnFailedContinue: '继续',
+  turnFailedRetry: '重试',
+  turnFailedCopy: '复制错误详情',
+  turnFailedCopied: '已复制',
+  turnFailedSendFailed: '发送失败',
   thinking: '思考',
   scrollToLatest: '回到最新',
 
@@ -295,7 +322,22 @@ export const t = {
   gitInitHint: '在当前项目创建 Git 仓库（git init）',
   gitInitSuccess: '已初始化 Git 仓库',
   gitInitFailed: (err: string) => `初始化 Git 仓库失败: ${err}`,
+  gitWorktreeSection: '工作树（Worktree）',
+  gitWorktreeNew: '新建工作树',
+  gitWorktreeBranchPlaceholder: '分支名（新建或复用已有）',
+  gitWorktreeCreate: '创建',
+  gitWorktreeCancel: '取消',
+  gitWorktreeOpen: '在会话中打开',
+  gitWorktreeRemove: '移除',
+  gitWorktreeRemoveConfirm: (p: string) => `移除工作树 ${p}？未提交的改动会阻止移除。`,
+  gitWorktreeCreated: (p: string) => `已创建工作树: ${p}`,
+  gitWorktreeCreateFailed: (err: string) => `创建工作树失败: ${err}`,
+  gitWorktreeRemoved: '已移除工作树',
+  gitWorktreeRemoveFailed: (err: string) => `移除工作树失败: ${err}`,
+  gitWorktreeInvalidBranch: '分支名无效',
   mcpSaveSuccess: '已保存',
+  mcpSyncSummary: (added: number, removed: number, changed: number, connected: number) =>
+    `配置已热生效：新增 ${added}、移除 ${removed}、变更 ${changed}、已连接 ${connected}`,
   mcpSaveFail: '保存失败',
   mcpDeleteFail: (err: string) => `删除失败: ${err}`,
   mcpConnectSuccess: (n: number) => `已连接，发现 ${n} 个工具`,
@@ -374,6 +416,13 @@ export const t = {
   permissionAllowSession: '本次会话允许',
   permissionAllowSessionDesc:
     '放行本次，且本次会话内同名工具自动通过；命中危险规则仍需确认（切换会话后恢复审批）',
+  permissionDenyReasonPlaceholder: '可选：填写拒绝原因，会转告模型（如：不要修改这个文件）',
+  permissionAllowRule: (target: string) => `始终允许 ${target}`,
+  permissionDenyRule: (target: string) => `始终拒绝 ${target}`,
+  permissionAllowRuleDesc: (target: string) =>
+    `始终允许 ${target}：写入持久化权限规则，后续同前缀调用不再询问（危险命令仍会审批；classifier-auto 下仍交模型判定）`,
+  permissionDenyRuleDesc: (target: string) =>
+    `始终拒绝 ${target}：写入持久化权限规则，后续命中该规则的调用直接阻断并告知模型`,
   permissionSessionAllowed: (tools: string) => `本会话已自动放行：${tools}（切换会话后恢复审批）`,
   permissionSessionRevoke: '恢复审批',
   permissionSessionRevokeDesc: '撤销「本次会话允许」状态，后续工具调用恢复逐次审批',
@@ -401,6 +450,14 @@ export const t = {
   followUpSend: '排队后续消息',
   clearQueue: '清空队列',
   editQueuedMsg: '撤回到输入框编辑',
+  editMessage: '编辑消息',
+  editLastUserMessage: '编辑上一条消息',
+  editingUserMessageTitle: '正在编辑上一条消息',
+  editingUserMessageHint: '提交后将重写这条消息及其后的回复',
+  editingInComposer: '正在下方编辑',
+  editUserMessageCancel: '取消编辑',
+  editUserMessageRewinding: '正在回退到编辑点…',
+  editUserMessageNotFound: '未找到对应的用户消息，可能已被回退或切换分支',
   removeQueuedMsg: '删除这条消息',
   /* ==== 待发送消息分区（引导 / 排队各自成区，不混排） ==== */
   queueBlockTitle: '待发送消息',
@@ -454,6 +511,16 @@ export const t = {
   contextDetailRecentMessages: '最近消息',
   contextDetailRecentHint: '按 token 倒序前 8 条',
   contextDetailEstimated: '估算',
+  contextDetailMeasured: '实测',
+  contextDetailSource: '统计口径',
+  contextDetailSourceMeasured: '最近一次模型 usage（实测）+ 其后消息估算',
+  contextDetailSourceEstimated: '无可用 usage，基于消息字符估算',
+  contextDetailSourceUnknown: '尚无可信用量数据（等待下一次模型回复）',
+  contextDetailAutoCompact: '自动压缩阈值',
+  contextDetailAutoCompactDesc: '占用超过窗口预留缓冲后自动触发压缩',
+  contextDetailReserve: '预留缓冲',
+  contextDetailKeepRecent: '压缩后保留最近',
+  contextDetailCompactionOff: '自动压缩已关闭',
   contextDetailMessagesLabel: '条消息',
   contextDetailCost: '成本',
   contextDetailCacheHit: '缓存命中率',
@@ -489,7 +556,13 @@ export const t = {
     writeHint: '该文件由 write 整文件写入，未记录改动前内容，差异按整文件内容展示。',
     reviewTitle: (n: number) => `改动审核 · ${n} 个文件`,
     reviewEmpty: '本次运行没有文件改动',
-    reviewLoading: '正在读取文件...'
+    reviewLoading: '正在读取文件...',
+    restoreTurn: '还原本轮',
+    restoreConfirm: '还原本轮改动的所有文件到本轮开始前的状态？原本不存在的文件会被删除。',
+    restoreDone: (n: number, removed: number) =>
+      `已恢复 ${n} 个文件${removed ? `，删除 ${removed} 个新建文件` : ''}`,
+    restoreFailed: (n: number) => `还原完成，但有 ${n} 项失败`,
+    restoreNone: '没有找到本轮的文件快照'
   },
 
   // 日期时间选择器
@@ -619,7 +692,10 @@ export const t = {
   /** 动作 id → 展示名/说明（id 定义见 src/lib/shortcuts.ts，新增动作必须同步这里） */
   shortcutActionText: {
     'session.new': { label: '新建会话', desc: '在当前项目开始一个新会话' },
-    'session.search': { label: '搜索会话', desc: '按关键词搜索历史会话与项目' },
+    'session.search': {
+      label: '命令面板 / 搜索会话',
+      desc: '打开命令面板：搜索动作、会话、项目文件与斜杠命令'
+    },
     'session.back': { label: '后退到上一个会话', desc: '沿会话导航历史回退一步' },
     'session.forward': { label: '前进到下一个会话', desc: '沿会话导航历史前进一步' },
     'session.tree': { label: '切换会话树', desc: '打开或关闭当前会话的树状视图' },
@@ -632,6 +708,7 @@ export const t = {
     'view.todo': { label: '切换 TODO 面板', desc: '显示或隐藏待办清单浮层' },
     'view.settings': { label: '打开设置', desc: '打开或关闭设置页' },
     'view.theme': { label: '切换深浅色', desc: '在深色与浅色模式之间切换' },
+    'chat.find': { label: '对话内查找', desc: '在当前会话的聊天内容中查找文字' },
     'chat.focusInput': { label: '聚焦输入框', desc: '把光标移到聊天输入框' },
     'chat.stop': { label: '中止当前回合', desc: '停止正在进行的回复（goal 模式下暂停目标）' }
   },
@@ -747,6 +824,19 @@ export const t = {
   permissionWhitelistSaved: '已保存，立即生效',
   permissionWhitelistSaveFailed: '保存失败',
   permissionWhitelistSave: '保存',
+  permissionRulesLabel: '持久化权限规则',
+  permissionRulesDesc:
+    '显式保存的 allow / deny 规则（~/.pi-desktop/permission-rules.json）。deny 规则除「允许所有指令」策略外最先拦截；allow 规则跳过审批，但不会绕过危险命令检测，也不在决策模型自动审批下短路模型判定',
+  permissionRulesEmpty: '暂无持久化规则',
+  permissionRuleActionAllow: '允许',
+  permissionRuleActionDeny: '拒绝',
+  permissionRuleToolPlaceholder: '工具名，如 bash',
+  permissionRulePatternPlaceholder: 'bash 前缀，如 npm run',
+  permissionRuleAdd: '添加',
+  permissionRuleDelete: '删除规则',
+  permissionRulesHint:
+    'bash 规则按命令前缀（token 序列）匹配：allow 规则要求复合命令的每个子命令都匹配且不含重定向/变量展开，deny 规则任一子命令匹配即命中；非 bash 工具只支持 pattern 为 *（匹配该工具全部调用）。保存后立即生效',
+  permissionRulesSaveFailed: '持久化权限规则保存失败',
 
   // 设置页 - 权限沙箱：决策模型自动审批（classifier-auto 策略）
   permissionClassifierAuto: '决策模型自动审批',
@@ -904,6 +994,14 @@ export const t = {
   compactionKeepRecentTokensDesc: '压缩后仍保留约这么多 tokens 的最近对话',
   compactionReserveDefaultHint: '默认 16384',
   compactionKeepRecentDefaultHint: '默认 20000',
+  compactionInstructionsLabel: '自定义压缩指令',
+  compactionInstructionsDesc:
+    '附加给摘要模型的关注项（会与默认保留要求、当前 TODO 清单、会话恢复指针一起发送）',
+  compactionInstructionsPlaceholder:
+    '例如：重点保留我明确要求过的约束、尚未验证的假设、以及所有修改过的文件路径…',
+  compactionInstructionsSave: '保存',
+  compactionInstructionsSaved: '已保存',
+  compactionInstructionsSaveFailed: '保存失败',
 
   // 网络搜索（智能体配置 tab）
   webSearchSection: '网络搜索',
@@ -1319,7 +1417,7 @@ export const t = {
 
   // Footer
   cost: (n: number) => `$${n.toFixed(4)}`,
-  context: (n: number) => `上下文 ${n.toFixed(0)}%`,
+  context: (n: number | null | undefined) => (n == null ? '上下文 --' : `上下文 ${n.toFixed(0)}%`),
   /** 流式输出速率（token/s） */
   tokenRate: (n: number) => `↓ ${n.toFixed(1)} tok/s`,
   /** 本轮回复耗时（秒） */
@@ -1420,11 +1518,44 @@ export const t = {
     commandPlaceholder:
       'shell 命令，事件 JSON 经 stdin 传入，如：/usr/local/bin/git-ai checkpoint --stdin',
     timeoutLabel: '超时（秒）',
+    matcherLabel: '工具名匹配器',
+    matcherPlaceholder: 'bash|write|edit 或 ^read（留空/ * 匹配全部工具）',
+    matcherHint:
+      '仅 tool_call / tool_result 生效：留空或 * 匹配全部；| 分隔为精确工具名；其它按正则匹配。',
+    onErrorLabel: '执行失败时',
+    onErrorContinue: '仅记录，继续（fail-open）',
+    onErrorBlock: '阻止本次操作',
+    onErrorHint: 'spawn 失败、超时或非 0 退出码时的处理；仅对可阻止事件生效。',
+    asyncLabel: '后台异步执行',
+    asyncHint: '观察型事件不等待该钩子完成，不阻塞事件流程；阻止/改写事件会忽略此项。',
+    metaMatcher: (matcher: string) => `匹配 ${matcher}`,
+    metaOnErrorBlock: '失败即阻止',
+    metaAsync: '异步',
     enabledLabel: '启用',
     hookCount: (n: number) => `${n} 个钩子`,
     deleteConfirm: (name: string) => `确定删除钩子「${name}」？`,
     saveFailed: (msg: string) => `保存失败: ${msg}`,
-    invalidCommand: '命令不能为空'
+    invalidCommand: '命令不能为空',
+    // 项目级 hooks（信任模型）
+    workspaceTitle: '项目钩子',
+    workspaceDesc:
+      '项目级 hooks 存于 <项目>/.pi-desktop/hooks.json，默认不信任。打开工作区或启用钩子不会自动授权；逐条点击「信任」后只对该工作区的这条命令生效，修改命令/超时或入口脚本内容会使信任失效。未信任的钩子命中时会被跳过（会话照常继续）。',
+    workspaceEmpty: '当前没有工作区',
+    workspaceNoHooks: '该项目没有配置项目级钩子',
+    workspaceLoadFailed: '读取项目钩子状态失败',
+    workspaceTrust: '信任',
+    workspaceRetrust: '重新信任',
+    workspaceTrusted: '已信任',
+    workspaceUntrusted: '未信任',
+    workspaceChanged: '内容已变更',
+    workspaceUntrustable: '不可信任',
+    workspaceScriptBound: (script: string) => `内容绑定：${script}`,
+    workspaceTrustFailed: (msg: string) => `信任失败: ${msg}`,
+    workspaceTrustedToast: '已信任该钩子',
+    workspaceDisabled: '已禁用',
+    hookBadgeUntrusted: (n: number) => `${n} 个项目钩子未信任`,
+    hookBadgeUnread: (n: number) => `${n} 次未查看的未信任项目钩子命中`,
+    hookBadgeGoSettings: '打开设置 → 生命周期钩子'
   },
 
   memory: {
@@ -1744,6 +1875,125 @@ export const t = {
     resultLabel: '结果',
     waitingOutput: '运行中,等待输出...',
     noToolCalls: '暂无工具调用'
+  },
+
+  // ===== 命令面板 =====
+  commandCenter: {
+    title: '命令面板',
+    placeholder: '搜索动作、设置、会话、文件或 / 命令…',
+    results: '命令面板结果',
+    noResults: '没有匹配的结果',
+    groupActions: '动作',
+    groupSettings: '设置',
+    groupCommands: '命令',
+    groupFiles: '文件',
+    groupSessions: '会话',
+    keyboardHint: '↑↓ 选择 · Enter 执行 · Esc 关闭',
+    closeHint: '支持搜索标题、路径与关键词',
+    newSession: '新建会话',
+    newSessionDesc: '在当前项目开始一个新对话',
+    searchSession: '搜索会话',
+    searchSessionDesc: '重新打开命令面板并输入关键词',
+    sessionTree: '切换会话树',
+    sessionTreeDesc: '查看当前会话的分支结构',
+    toggleSidebar: '切换会话列表',
+    toggleSidebarDesc: '显示或隐藏左侧会话栏',
+    toggleWorkspace: '切换右侧工作区',
+    toggleWorkspaceDesc: '显示或隐藏文件 / 浏览器 / 子 agent 面板',
+    maximizeWorkspace: '最大化右侧工作区',
+    maximizeWorkspaceDesc: '让右侧工作区占满聊天区域',
+    toggleTerminal: '切换终端面板',
+    toggleTerminalDesc: '显示或隐藏内置终端',
+    toggleTodo: '切换 TODO 面板',
+    toggleTodoDesc: '显示或隐藏待办清单',
+    toggleTheme: '切换深浅色',
+    toggleThemeDesc: '在深色与浅色模式之间切换',
+    findInChat: '对话内查找',
+    findInChatDesc: '在当前对话内容中查找并跳转',
+    focusInput: '聚焦输入框',
+    focusInputDesc: '把光标移到聊天输入框',
+    openSettings: '打开设置',
+    openSettingsDesc: '进入设置页',
+    openSettingsTab: (name: string) => `设置 · ${name}`,
+    settingsTabSubtitle: '打开设置页对应标签'
+  },
+
+  // ===== 代码评论 =====
+  codeComment: {
+    cardsTitle: (n: number) => `代码评论（${n}）`,
+    clearAll: '清空',
+    remove: '移除评论',
+    placeholder: '写下你的修改意见…',
+    missingText: '请先填写代码评论内容，或移除空的评论卡片',
+    addFromEditor: (range: string) => `评论选中代码 ${range}`,
+    addFromEditorShort: '评论选中代码',
+    addFromAssistant: '评论这段代码',
+    editorHint: '先在编辑器中选中代码，再点击右侧按钮或按 Ctrl/Cmd+Alt+M 添加评论',
+    assistantAdded: '已添加代码评论，请在输入框上方填写意见'
+  },
+
+  // ===== 对话内查找 =====
+  chatFind: {
+    placeholder: '在对话中查找…',
+    noResults: '无匹配',
+    count: (current: number, total: number) => `${current}/${total}`,
+    prev: '上一个匹配',
+    next: '下一个匹配',
+    close: '关闭查找',
+    open: '在对话中查找'
+  },
+
+  // ===== 输入框增强 =====
+  composer: {
+    plusMenu: '更多输入选项',
+    attach: '上传图片或文本文件',
+    longText: '长文本转附件',
+    longTextDesc: '把本次输入折叠为文本附件发送（发送后仍保留完整内容）',
+    historyPrev: '上一条历史输入',
+    historyNext: '下一条历史输入',
+    historyEmpty: '没有更早的输入了',
+    longTextTitle: '长文本附件',
+    longTextChars: (n: number) => `${n.toLocaleString()} 字符`,
+    longTextPrefix: '以下为折叠的长文本附件：',
+    longTextRemove: '移除长文本附件',
+    longTextEdit: '重新编辑',
+    imageDragHint: '拖动调整图片顺序',
+    longTextTooShort: '内容较短，无需转为附件',
+    clear: '清空输入',
+    insertFileContext: '插入文件内容',
+    voiceUnavailable: '当前环境不支持语音输入'
+  },
+
+  // ===== 工作区标签增强 =====
+  workspaceTabs: {
+    reopenClosed: '重新打开关闭的标签',
+    reopenClosedTitle: (title: string) => `重新打开「${title}」`,
+    noClosedTabs: '没有已关闭的标签',
+    fullscreen: '全屏查看',
+    exitFullscreen: '退出全屏',
+    previewMode: '预览',
+    sourceMode: '源码',
+    previewBinaryUnsupported: '该文件类型暂不支持内嵌预览',
+    previewImageTooLarge: '图片过大，无法预览',
+    previewLoading: '正在加载预览…',
+    previewError: '预览失败',
+    dragTabHint: '拖拽以调整标签顺序'
+  },
+
+  // ===== 预览面板 =====
+  preview: {
+    markdown: 'Markdown 预览',
+    html: 'HTML 预览（沙箱）',
+    json: 'JSON 格式化',
+    image: '图片',
+    pdf: 'PDF 预览',
+    csv: '表格预览',
+    unsupported: '该类型不支持预览，已显示源码',
+    tooLarge: '文件过大，已跳过预览',
+    truncated: '文件超过 512KB，预览仅显示前 512KB 内容',
+    togglePreview: '切换预览/源码',
+    lineCount: (n: number) => `${n} 行`,
+    openFileAtLine: '打开文件并定位到该行'
   }
 };
 

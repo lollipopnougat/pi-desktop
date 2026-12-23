@@ -67,6 +67,43 @@ describe('toTranscriptEntries', () => {
     expect(entries[0].text).toBe('boom');
   });
 
+  it('ask 工具的成功回答是可信用户回答，不再标成不可信工具输出', () => {
+    const entries = toTranscriptEntries([
+      {
+        role: 'toolResult',
+        toolName: 'ask',
+        isError: false,
+        content: '是否允许删除 dist？: 用户选择: 允许\n补充说明: 只删构建产物'
+      }
+    ]);
+    expect(entries[0].role).toBe('trustedAnswer');
+    expect(entries[0].label).toContain('用户回答');
+    expect(entries[0].label).toContain('可信');
+    expect(entries[0].label).toContain('仅限原问题范围');
+    expect(entries[0].label).not.toContain('不可信');
+    // 每行加角色前缀，防止回答内容伪造 role 行
+    expect(entries[0].text.split('\n')[0]).toMatch(/^用户回答> /);
+    expect(entries[0].text.split('\n')[1]).toMatch(/^用户回答> /);
+  });
+
+  it('失败的 ask 结果仍按不可信工具输出处理', () => {
+    const entries = toTranscriptEntries([
+      { role: 'toolResult', toolName: 'ask', isError: true, content: 'boom' }
+    ]);
+    expect(entries[0].role).toBe('toolResult');
+    expect(entries[0].label).toContain('不可信');
+  });
+
+  it('可信的用户回答不会因其它消息条数上限被丢弃', () => {
+    const messages: unknown[] = [{ role: 'toolResult', toolName: 'ask', content: '允许执行' }];
+    for (let i = 0; i < MAX_OTHER_MESSAGES + 5; i += 1) {
+      messages.push({ role: 'assistant', content: `输出 ${i}` });
+    }
+    const text = summarizeTranscript(messages);
+    expect(text).toContain('用户回答（ask 工具验证）');
+    expect(text).toContain('用户回答> 允许执行');
+  });
+
   it('未知角色与空内容被丢弃', () => {
     expect(
       toTranscriptEntries([

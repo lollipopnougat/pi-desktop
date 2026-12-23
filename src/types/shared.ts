@@ -151,6 +151,9 @@ export interface TurnChanges {
 export interface PendingFileRequest {
   path: string;
   mode: 'file' | 'diff' | 'review';
+  /** mode='file'：打开后定位/高亮的行范围（file:line 深链） */
+  lineStart?: number;
+  lineEnd?: number;
   /** 单个工具调用的 diff（ToolCard 的「查看 diff」） */
   toolCallId?: string;
   edits?: any[];
@@ -173,6 +176,9 @@ export interface CodeTab {
   modifiedContent?: string;
   /** type='review'：本次审核的文件列表（左侧列表 + 右侧 diff） */
   changes?: TurnFileChange[];
+  /** mode='file'：定位/高亮的行范围（file:line 深链） */
+  lineStart?: number;
+  lineEnd?: number;
 }
 
 /** 会话树节点（TreeView 用） */

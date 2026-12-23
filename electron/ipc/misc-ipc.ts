@@ -21,6 +21,7 @@ import {
 } from '../queued-messages';
 import type { QueueKind, QueuedImage, QueuedMessage } from '../queued-messages';
 import { openThirdPartyNoticesWindow } from '../third-party-notices';
+import { buildContextUsageInfo } from '../context-usage';
 
 /** 判断 skill 是否为内置只读技能（位于 builtinSkillsDir 之下，与 skill-ipc 同一判定） */
 function isBuiltinSkill(builtinSkillsDir: string, skill: any): boolean {
@@ -392,7 +393,9 @@ export function registerMiscIpc(ctx: MiscContext) {
 
   ipcMain.handle('pi:getSessionStats', async () => {
     try {
-      return await ctx.sessionFor().requireSession().getSessionStats();
+      const session = ctx.sessionFor().requireSession();
+      const stats = await session.getSessionStats();
+      return { ...stats, context: buildContextUsageInfo(session) };
     } catch {
       return null;
     }
@@ -405,6 +408,7 @@ export function registerMiscIpc(ctx: MiscContext) {
     enabled?: boolean;
     reserveTokens?: number;
     keepRecentTokens?: number;
+    customInstructions?: string;
   }
 
   const readSettingsFile = (): CompactionFile => {
@@ -509,6 +513,13 @@ export function registerMiscIpc(ctx: MiscContext) {
     }
   );
 
+  ipcMain.handle('pi:setCompactionInstructions', async (_e, text: string) => {
+    const curr = readSettingsFile();
+    const customInstructions = typeof text === 'string' ? text.trim() : '';
+    writeCompactionFile({ ...curr, customInstructions: customInstructions || undefined });
+    await reloadSettings();
+  });
+
   ipcMain.handle('pi:setAutoCompaction', async (_e, enabled: boolean) => {
     const curr = readSettingsFile();
     writeCompactionFile({ ...curr, enabled });
@@ -529,10 +540,12 @@ export function registerMiscIpc(ctx: MiscContext) {
   ipcMain.handle('pi:getContextDetail', async () => {
     const session = ctx.sessionFor().requireSession();
     const stats = session.getSessionStats();
+    const context = buildContextUsageInfo(session);
     return {
       messages: session.messages ?? [],
       systemPrompt: session.systemPrompt ?? '',
       contextUsage: stats?.contextUsage ?? null,
+      context,
       tokens: stats?.tokens ?? null,
       cost: stats?.cost ?? null,
       totalMessages: stats?.totalMessages ?? 0,

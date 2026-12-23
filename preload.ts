@@ -60,6 +60,8 @@ const piAPI = {
   getSessionEntry: (entryId: string) => ipcRenderer.invoke('pi:getSessionEntry', entryId),
   navigateTree: (id: string, summarize?: boolean) =>
     ipcRenderer.invoke('pi:navigateTree', id, summarize),
+  findUserMessageEntry: (timestamp: number) =>
+    ipcRenderer.invoke('pi:findUserMessageEntry', timestamp),
   setSessionName: (name: string) => ipcRenderer.invoke('pi:setSessionName', name),
   exportHtml: (path?: string) => ipcRenderer.invoke('pi:exportHtml', path),
 
@@ -117,6 +119,8 @@ const piAPI = {
     ipcRenderer.invoke('pi:setCompactionEnabled', enabled),
   setCompactionTokens: (reserveTokens?: number, keepRecentTokens?: number) =>
     ipcRenderer.invoke('pi:setCompactionTokens', reserveTokens, keepRecentTokens),
+  setCompactionInstructions: (text: string) =>
+    ipcRenderer.invoke('pi:setCompactionInstructions', text),
 
   // === Provider Config ===
   getProviders: () => ipcRenderer.invoke('pi:getProviders'),
@@ -202,6 +206,11 @@ const piAPI = {
   gitInit: (cwd?: string) => ipcRenderer.invoke('pi:gitInit', cwd),
   gitSwitchBranch: (branch: string, cwd?: string) =>
     ipcRenderer.invoke('pi:gitSwitchBranch', branch, cwd),
+  gitWorktreeList: (cwd?: string) => ipcRenderer.invoke('pi:gitWorktreeList', cwd),
+  gitWorktreeAdd: (branch: string, cwd?: string) =>
+    ipcRenderer.invoke('pi:gitWorktreeAdd', branch, cwd),
+  gitWorktreeRemove: (worktreePath: string, cwd?: string, force?: boolean) =>
+    ipcRenderer.invoke('pi:gitWorktreeRemove', worktreePath, cwd, force),
   // 跨平台 basename（renderer 无法直接用 node path）
   baseName: (p: string) => ipcRenderer.invoke('pi:baseName', p),
 
@@ -232,8 +241,13 @@ const piAPI = {
     minConfidence?: number;
     allowWriteInCwd?: boolean;
   }) => ipcRenderer.invoke('pi:setClassifierApprovalConfig', config),
-  permissionResponse: (id: string, decision: 'allow' | 'deny' | 'allow-session') =>
-    ipcRenderer.invoke('pi:permissionResponse', { id, decision }),
+  permissionResponse: (
+    id: string,
+    decision: 'allow' | 'deny' | 'allow-session' | 'allow-rule' | 'deny-rule',
+    denyReason?: string
+  ) => ipcRenderer.invoke('pi:permissionResponse', { id, decision, denyReason }),
+  getPermissionRules: () => ipcRenderer.invoke('pi:getPermissionRules'),
+  setPermissionRules: (rules: unknown[]) => ipcRenderer.invoke('pi:setPermissionRules', rules),
   getSessionAllowedTools: (): Promise<string[]> => ipcRenderer.invoke('pi:getSessionAllowedTools'),
   clearSessionAllowedTools: (): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('pi:clearSessionAllowedTools'),
@@ -265,6 +279,13 @@ const piAPI = {
 
   // === UI 设置（~/.pi-desktop/ui-config.json） ===
   getUiSettings: () => ipcRenderer.invoke('pi:getUiSettings'),
+  getComposerState: (sessionId: string | null) =>
+    ipcRenderer.invoke('pi:getComposerState', sessionId),
+  setComposerState: (sessionId: string | null, patch: any) =>
+    ipcRenderer.invoke('pi:setComposerState', sessionId, patch),
+  getFileHistory: (sessionId: string | null) => ipcRenderer.invoke('pi:fileHistory:get', sessionId),
+  restoreFileHistory: (sessionId: string | null, options?: any) =>
+    ipcRenderer.invoke('pi:fileHistory:restore', sessionId, options),
   setUiSettings: (patch: any) => ipcRenderer.invoke('pi:setUiSettings', patch),
   // === read_img 图片识别模型 ===
   getVisionModels: () =>
@@ -335,6 +356,18 @@ const piAPI = {
   deleteHook: (id: string) => ipcRenderer.invoke('pi:deleteHook', id),
   setHookEnabled: (id: string, enabled: boolean) =>
     ipcRenderer.invoke('pi:setHookEnabled', id, enabled),
+  // 项目级 hooks 信任（<cwd>/.pi-desktop/hooks.json 默认不信任）
+  getWorkspaceHooks: (cwd: string) => ipcRenderer.invoke('pi:getWorkspaceHooks', cwd),
+  trustWorkspaceHook: (cwd: string, hookId: string) =>
+    ipcRenderer.invoke('pi:trustWorkspaceHook', cwd, hookId),
+  markHookNoticesRead: (cwd: string) => ipcRenderer.invoke('pi:markHookNoticesRead', cwd),
+  onHookUntrusted: (cb: (notice: any) => void) => {
+    const handler = (_e: unknown, notice: any) => cb(notice);
+    ipcRenderer.on('pi:hookUntrusted', handler);
+    return () => {
+      ipcRenderer.off('pi:hookUntrusted', handler);
+    };
+  },
 
   // === MCP ===
   getMcpConfig: () => ipcRenderer.invoke('pi:getMcpConfig'),

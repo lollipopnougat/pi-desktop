@@ -87,6 +87,7 @@ function AssistantMessage({
                   openLinksInBrowser
                   // 只有「本块正在增长」才走流式分块渲染：闭合的块仍整篇高亮
                   streaming={isStreaming && i === content.length - 1}
+                  commentable={!isStreaming}
                 />
               </div>
             );

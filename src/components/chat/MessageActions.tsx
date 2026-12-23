@@ -14,13 +14,15 @@ export default function MessageActions({
   copyText,
   showFork,
   align,
-  badge
+  badge,
+  onEdit
 }: {
   timestamp?: number;
   copyText: string;
   showFork?: boolean;
   align: 'left' | 'right';
   badge?: string;
+  onEdit?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -58,6 +60,15 @@ export default function MessageActions({
       >
         <Icon name={copied ? 'check' : 'copy'} className="w-3" />
       </button>
+      {onEdit && (
+        <button
+          onClick={onEdit}
+          className="flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-od-bg-hover hover:text-od-text-bright"
+          title={t.editLastUserMessage}
+        >
+          <Icon name="edit" className="w-3" />
+        </button>
+      )}
       {showFork && (
         <button
           onClick={handleFork}

@@ -11,6 +11,7 @@ import type { PendingFileRequest } from '../types/shared';
 import { setStreamingMessage } from '../lib/streaming-message';
 import type { ElementAnnotation } from '../lib/element-annotations';
 import type { QuoteAnnotation } from '../lib/quote-annotations';
+import type { CodeComment } from '../lib/code-comments';
 import { scheduleSessionRefresh } from '../lib/session-refresh';
 import { isExtendedMonacoThemeId, type ExtendedMonacoThemeId } from '../lib/monaco-themes';
 import {
@@ -182,6 +183,20 @@ export interface PermissionRequest {
   classifier?: ClassifierApprovalVerdict;
   /** reviewer-auto 策略回退人工时的原因（超时/未配模型/熔断/风险地板） */
   reviewerNote?: string;
+  /** 可一键写入持久化权限规则的命令前缀建议 */
+  ruleSuggestion?: PermissionRuleSuggestion;
+}
+
+export interface PermissionRuleSuggestion {
+  tool: string;
+  pattern: string;
+}
+
+export interface PermissionRule {
+  id: string;
+  tool: string;
+  pattern: string;
+  action: 'allow' | 'deny';
 }
 
 /** 「帮我审批」评审结论（主进程 pi:permissionReview 推送；只展示，不是审批入口） */
@@ -210,6 +225,7 @@ export interface DangerousBashCheck {
     | 'self-modify'
     | 'unknown';
   reason: string;
+  ruleId?: string;
 }
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'abandoned';
@@ -283,7 +299,54 @@ export interface SessionStats {
     total: number;
   };
   cost: number;
-  contextPercent: number;
+  /** 上下文占用百分比；容量未知或压缩后尚无可靠用量时为 null */
+  contextPercent: number | null;
+  /** 当前上下文占用 token（不再是累计输入/输出总和） */
+  contextTokens?: number | null;
+  contextWindow?: number | null;
+  contextSource?: 'measured' | 'estimated' | 'unknown';
+  contextMeasuredTokens?: number | null;
+  contextEstimatedTokens?: number | null;
+  /** 自动压缩触发阈值与对应百分比（压缩关闭/窗口未知时为 null） */
+  contextAutoCompactTokens?: number | null;
+  contextAutoCompactPercent?: number | null;
+  contextReserveTokens?: number;
+  contextKeepRecentTokens?: number;
+}
+
+/** 把主进程 getSessionStats 返回值映射为渲染进程精简结构 */
+export function mapSessionStats(s: {
+  tokens?: any;
+  cost?: number;
+  contextUsage?: { percent?: number | null } | null;
+  context?: {
+    tokens: number | null;
+    contextWindow: number | null;
+    percent: number | null;
+    source: 'measured' | 'estimated' | 'unknown';
+    measuredTokens: number | null;
+    estimatedTokens: number | null;
+    autoCompactThreshold: number | null;
+    autoCompactPercent: number | null;
+    reserveTokens: number;
+    keepRecentTokens: number;
+  };
+}): SessionStats {
+  const ctx = s.context;
+  return {
+    tokens: s.tokens || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    cost: s.cost || 0,
+    contextPercent: ctx?.percent ?? s.contextUsage?.percent ?? null,
+    contextTokens: ctx?.tokens ?? null,
+    contextWindow: ctx?.contextWindow ?? null,
+    contextSource: ctx?.source ?? 'unknown',
+    contextMeasuredTokens: ctx?.measuredTokens ?? null,
+    contextEstimatedTokens: ctx?.estimatedTokens ?? null,
+    contextAutoCompactTokens: ctx?.autoCompactThreshold ?? null,
+    contextAutoCompactPercent: ctx?.autoCompactPercent ?? null,
+    contextReserveTokens: ctx?.reserveTokens,
+    contextKeepRecentTokens: ctx?.keepRecentTokens
+  };
 }
 
 /** 全局 Toast 提示 */
@@ -563,6 +626,9 @@ export interface PiState {
   setPermissionPolicy: (p: PermissionPolicy) => void;
   /** 注入聊天输入框文本（设置页“创建技能”等场景使用，ChatInput 消费后清空） */
   pendingChatInput: string | null;
+  /** 正在编辑的上一条用户消息（ChatInput 消费后填充；原位置显示「正在下方编辑」） */
+  pendingEditUserMessage: { timestamp: number; text: string } | null;
+  setPendingEditUserMessage: (v: { timestamp: number; text: string } | null) => void;
   setPendingChatInput: (v: string | null) => void;
   /**
    * 页面元素批注（浏览器「标记元素」→ 输入框上方的卡片，发送时并入提示词）。
@@ -582,6 +648,16 @@ export interface PiState {
   updateQuoteAnnotation: (id: string, comment: string) => void;
   removeQuoteAnnotation: (id: string) => void;
   clearQuoteAnnotations: () => void;
+  /** 代码行评论卡片（编辑器选中代码 / 助手代码块发起；切会话不重置） */
+  codeComments: CodeComment[];
+  addCodeComment: (comment: CodeComment) => void;
+  updateCodeComment: (id: string, comment: string) => void;
+  removeCodeComment: (id: string) => void;
+  clearCodeComments: () => void;
+  setCodeComments: (comments: CodeComment[]) => void;
+  /** 对话内查找栏是否展开（全局快捷键 chat.find 控制） */
+  chatFindOpen: boolean;
+  setChatFindOpen: (v: boolean) => void;
   setMcpStatusOpen: (v: boolean) => void;
   // === 键盘快捷键 ===
   /** 动作 id → 绑定串（空串 = 未分配）；持久化到 ui-config.json 的 shortcuts */
@@ -932,7 +1008,8 @@ const initialState = {
   gitBranchVersion: 0,
   // 非持久化的瞬时 UI 状态
   shortcutCaptureId: null,
-  sessionSearchOpen: false
+  sessionSearchOpen: false,
+  chatFindOpen: false
 };
 
 const initialPreferences = {
@@ -990,8 +1067,10 @@ const initialPreferences = {
   sessionAllowedTools: [],
   recentPermissionReviews: [],
   pendingChatInput: null,
+  pendingEditUserMessage: null,
   elementAnnotations: [],
   quoteAnnotations: [],
+  codeComments: [],
   mcpStatusOpen: false,
   goalSnapshot: null,
   subagentSnapshot: null,
@@ -1056,8 +1135,15 @@ export const usePiStore = create<PiState>((set, get) => ({
     // 自动选中第一个可用模型，避免切换区停留在未知/占位。
     if (m.length === 0) return;
     const cur = get().model;
-    const curAvailable = !!cur && m.some((x) => x.provider === cur.provider && x.id === cur.id);
-    if (curAvailable) return;
+    const fresh = cur ? m.find((x) => x.provider === cur.provider && x.id === cur.id) : undefined;
+    // 同一模型只改了元数据（contextWindow/价格/输入能力等）：同步替换 store 里的模型对象，
+    // 不触发服务端切模型；后台会话侧由 PiBridge.resyncSessionModelMetadata 负责。
+    if (fresh) {
+      if (fresh !== cur) set({ model: fresh });
+      return;
+    }
+    // 当前模型为空、或不在新的可用模型列表中（如首次配 key、清除 key 后占位失效），
+    // 自动选中第一个可用模型，避免切换区停留在未知/占位。
     const first = m[0];
     const source = get();
     window.pi
@@ -1132,7 +1218,9 @@ export const usePiStore = create<PiState>((set, get) => ({
       // 同一 sessionId 重拉（初始化/目录切换）不受影响）
       sessionAllowedTools: !sameSession(s, info) ? [] : s.sessionAllowedTools,
       // 评审结论同样属于会话：切走后不应继续展示上一个会话的自动放行记录
-      recentPermissionReviews: !sameSession(s, info) ? [] : s.recentPermissionReviews
+      recentPermissionReviews: !sameSession(s, info) ? [] : s.recentPermissionReviews,
+      pendingEditUserMessage: !sameSession(s, info) ? null : s.pendingEditUserMessage,
+      chatFindOpen: !sameSession(s, info) ? false : s.chatFindOpen
     }));
   },
   setSessionLabel: (label: string | null) => set({ sessionLabel: label }),
@@ -1149,13 +1237,7 @@ export const usePiStore = create<PiState>((set, get) => ({
           sameSession(get(), source) &&
           get().sessionLoadVersion === source.sessionLoadVersion
         ) {
-          set({
-            stats: {
-              tokens: s.tokens || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-              cost: s.cost || 0,
-              contextPercent: s.contextUsage?.percent || 0
-            }
-          });
+          set({ stats: mapSessionStats(s) });
         }
       })
       .catch(() => {});
@@ -1357,6 +1439,7 @@ export const usePiStore = create<PiState>((set, get) => ({
     window.pi.setPermissionPolicy(p).catch(() => {});
   },
   setPendingChatInput: (v) => set({ pendingChatInput: v }),
+  setPendingEditUserMessage: (v) => set({ pendingEditUserMessage: v }),
   addElementAnnotation: (annotation) =>
     set((s) => ({ elementAnnotations: [...s.elementAnnotations, annotation] })),
   updateElementAnnotation: (id, comment) =>
@@ -1379,6 +1462,16 @@ export const usePiStore = create<PiState>((set, get) => ({
   removeQuoteAnnotation: (id) =>
     set((s) => ({ quoteAnnotations: s.quoteAnnotations.filter((item) => item.id !== id) })),
   clearQuoteAnnotations: () => set({ quoteAnnotations: [] }),
+  addCodeComment: (comment) => set((s) => ({ codeComments: [...s.codeComments, comment] })),
+  updateCodeComment: (id, comment) =>
+    set((s) => ({
+      codeComments: s.codeComments.map((item) => (item.id === id ? { ...item, comment } : item))
+    })),
+  removeCodeComment: (id) =>
+    set((s) => ({ codeComments: s.codeComments.filter((item) => item.id !== id) })),
+  clearCodeComments: () => set({ codeComments: [] }),
+  setCodeComments: (codeComments) => set({ codeComments }),
+  setChatFindOpen: (v) => set({ chatFindOpen: v }),
   setMcpStatusOpen: (v) => set({ mcpStatusOpen: v }),
   // === 键盘快捷键 ===
   setSessionSearchOpen: (v) => set({ sessionSearchOpen: v }),

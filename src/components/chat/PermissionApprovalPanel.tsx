@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { usePiStore, type PermissionReviewNotice } from '../../store/pi-store';
 import Icon from '../common/Icon';
 import { t } from '../../i18n/zh';
@@ -60,9 +61,7 @@ function ReviewerNoticeStrip({
     <div className="flex items-center justify-between rounded-xl border border-od-border-light bg-od-bg-alt px-3 py-1.5">
       <div className="flex min-w-0 items-center gap-2">
         <Icon name="reviewer" size="xs" className="shrink-0 text-od-cyan" />
-        <span className="shrink-0 text-xs text-od-text-dim">
-          {t.permissionReviewerNoticeTitle}
-        </span>
+        <span className="shrink-0 text-xs text-od-text-dim">{t.permissionReviewerNoticeTitle}</span>
         <span
           className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${REVIEW_OUTCOME_STYLE[notice.outcome]}`}
         >
@@ -107,17 +106,36 @@ export default function PermissionApprovalPanel() {
   const recentReviews = usePiStore((s) => s.recentPermissionReviews);
   const setRecentPermissionReviews = usePiStore((s) => s.setRecentPermissionReviews);
 
+  const [denyReason, setDenyReason] = useState('');
+  useEffect(() => {
+    setDenyReason('');
+  }, [request?.id]);
+
   /** 回传决策（allow-session 时本地同步登记，避免等主进程回包的窗口期） */
-  const respond = (decision: 'allow' | 'deny' | 'allow-session') => {
+  const respond = (decision: 'allow' | 'deny' | 'allow-session' | 'allow-rule' | 'deny-rule') => {
     if (!request) return;
     const effectiveDecision =
-      request.classifier && decision === 'allow-session' ? 'allow' : decision;
-    window.pi.permissionResponse(request.id, effectiveDecision);
+      request.classifier && (decision === 'allow-session' || decision === 'allow-rule')
+        ? 'allow'
+        : decision === 'allow-rule' && permissionPolicy === 'reviewer-auto'
+          ? 'allow'
+          : decision;
+    const reason =
+      effectiveDecision === 'deny' || effectiveDecision === 'deny-rule' ? denyReason.trim() : '';
+    window.pi.permissionResponse(request.id, effectiveDecision, reason ? reason : undefined);
     if (effectiveDecision === 'allow-session' && !sessionAllowedTools.includes(request.toolName)) {
       setSessionAllowedTools([...sessionAllowedTools, request.toolName]);
     }
     setPendingPermissionRequest(null);
   };
+
+  const canSessionAllow = !request?.classifier && permissionPolicy !== 'reviewer-auto';
+  const ruleSuggestion = request?.ruleSuggestion;
+  const ruleTarget = ruleSuggestion
+    ? ruleSuggestion.tool === 'bash' && ruleSuggestion.pattern !== '*'
+      ? `${ruleSuggestion.tool}: ${ruleSuggestion.pattern}`
+      : ruleSuggestion.tool
+    : '';
 
   /** 撤销「本次会话允许」（恢复逐次审批） */
   const revokeSessionAllow = () => {
@@ -263,8 +281,19 @@ export default function PermissionApprovalPanel() {
         )}
       </div>
 
+      {/* 拒绝原因（可选，会经权限闸门转告模型） */}
+      <div className="border-t border-od-border px-3 py-2">
+        <input
+          value={denyReason}
+          onChange={(e) => setDenyReason(e.target.value)}
+          placeholder={t.permissionDenyReasonPlaceholder}
+          spellCheck={false}
+          className="w-full rounded border border-od-border-light bg-od-bg px-2 py-1 text-xs text-od-text-bright placeholder:text-od-text-dim"
+        />
+      </div>
+
       {/* Footer: 拒绝 / 允许 / 本次会话允许 */}
-      <div className="flex items-center justify-end gap-2 border-t border-od-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-od-border px-3 py-2">
         <button
           onClick={() => respond('deny')}
           className="rounded border border-od-border-light px-3 py-1 text-xs text-od-text-dim transition-colors hover:border-od-red/50 hover:text-od-red"
@@ -279,7 +308,7 @@ export default function PermissionApprovalPanel() {
         </button>
         {/* 「本次会话允许」仅在人工策略下提供：classifier-auto / reviewer-auto 里它等于把
             自动判定整个绕开（第 5 档会被退化成 allow-all 的子集） → 只给单次允许/拒绝 */}
-        {!request.classifier && permissionPolicy !== 'reviewer-auto' && (
+        {canSessionAllow && (
           <button
             onClick={() => respond('allow-session')}
             className="rounded bg-od-accent px-3 py-1 text-xs text-white transition-colors hover:bg-od-accent/80 active:bg-od-accent/65"
@@ -289,6 +318,28 @@ export default function PermissionApprovalPanel() {
           </button>
         )}
       </div>
+
+      {/* 持久化规则：始终拒绝始终可选；始终允许仅在人工策略下提供 */}
+      {ruleSuggestion && (
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-od-border px-3 py-1.5">
+          {canSessionAllow && (
+            <button
+              onClick={() => respond('allow-rule')}
+              className="rounded px-2 py-0.5 text-xs text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-accent"
+              title={t.permissionAllowRuleDesc(ruleTarget)}
+            >
+              {t.permissionAllowRule(ruleTarget)}
+            </button>
+          )}
+          <button
+            onClick={() => respond('deny-rule')}
+            className="rounded px-2 py-0.5 text-xs text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-red"
+            title={t.permissionDenyRuleDesc(ruleTarget)}
+          >
+            {t.permissionDenyRule(ruleTarget)}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

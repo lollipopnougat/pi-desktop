@@ -65,6 +65,8 @@ export interface SessionHost {
   sendSessionEvent(channel: string, payload: unknown): boolean;
   /** 切换该会话的 plan 模式（goal/plan 互斥，见 PiBridge.setPlanMode） */
   setPlanMode(enabled: boolean): void;
+  /** 该会话是否处于 plan 模式（planning/executing）：goal 与 plan 互斥，plan 期间 goal 钩子与工具可见性让位 */
+  isPlanActive?(): boolean;
 }
 
 export class SessionSlot {

@@ -28,6 +28,8 @@ export function goalExtensionFactory(controller: GoalController): InlineExtensio
     hidden: true,
     factory: (pi: ExtensionAPI) => {
       const rt = controller.rt;
+      // plan 模式期间 goal 让位（互斥，Plan 优先）。测试用假 controller 可能没有该方法。
+      const isPlanActive = () => controller.isPlanActive?.() === true;
 
       // ─── 注册工具 ───
       const { goalCompleteTool, goalBlockedTool } = createGoalTools(controller);
@@ -36,6 +38,7 @@ export function goalExtensionFactory(controller: GoalController): InlineExtensio
 
       // ─── before_agent_start:系统提示注入 + run 归属判定 ───
       pi.on('before_agent_start', (event, _ctx) => {
+        if (isPlanActive()) return;
         const goal = controller.rt.goal;
         if (!goal) return;
 
@@ -61,6 +64,7 @@ export function goalExtensionFactory(controller: GoalController): InlineExtensio
 
       // ─── tool_call:停止态/budget wrap-up 拦截(block + abort) ───
       pi.on('tool_call', (event, ctx) => {
+        if (isPlanActive()) return;
         const goal = rt.goal;
         if (!goal) return;
         if (rt.shouldBlockToolCall(event.toolName)) {
@@ -79,12 +83,14 @@ export function goalExtensionFactory(controller: GoalController): InlineExtensio
 
       // ─── tool_execution_end:增量记账 ───
       pi.on('tool_execution_end', (_event, _ctx) => {
+        if (isPlanActive()) return;
         if (!rt.goal) return;
         rt.flushUsage();
       });
 
       // ─── message_end:取 assistant 文本做无进展指纹 ───
       pi.on('message_end', (event, _ctx) => {
+        if (isPlanActive()) return;
         if (!rt.goal) return;
         const msg = event.message as any;
         if (msg?.role === 'assistant') {
@@ -103,6 +109,7 @@ export function goalExtensionFactory(controller: GoalController): InlineExtensio
 
       // ─── agent_end:分类 + 请求续跑 ───
       pi.on('agent_end', (event, ctx) => {
+        if (isPlanActive()) return;
         if (!rt.goal) return;
         // finishAgentRun 记账 + 安全限额检查
         const { shouldContinue } = rt.finishAgentRun();
@@ -113,6 +120,7 @@ export function goalExtensionFactory(controller: GoalController): InlineExtensio
 
       // ─── agent_settled:派发续跑 followUp ───
       pi.on('agent_settled', (event, ctx) => {
+        if (isPlanActive()) return;
         if (!rt.goal) return;
         const prompt = rt.dispatchContinuation(ctx.isIdle(), ctx.hasPendingMessages());
         if (prompt) {
@@ -123,6 +131,7 @@ export function goalExtensionFactory(controller: GoalController): InlineExtensio
 
       // ─── input:区分用户输入 vs 自己的续跑 ───
       pi.on('input', (event, ctx) => {
+        if (isPlanActive()) return;
         if (!rt.goal) return;
         // 自己的续跑消息:不做任何处理(不重置 safety epoch)
         if (rt.isOwnContinuation(event.text)) {

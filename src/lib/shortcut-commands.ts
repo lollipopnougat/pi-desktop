@@ -132,6 +132,9 @@ export async function runShortcutAction(id: ShortcutActionId): Promise<void> {
       break;
 
     // === 对话 ===
+    case 'chat.find':
+      store.setChatFindOpen(true);
+      break;
     case 'chat.focusInput':
       focusChatInput();
       break;

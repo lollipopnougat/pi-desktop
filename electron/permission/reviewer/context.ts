@@ -9,6 +9,8 @@
  *    其它条目按「从新到旧」装进预算，装不下就丢弃并打 `<truncated/>`。
  * 2. **不可信内容必须标注**：工具输出是被审对象之外的第三方内容（网页、文件、
  *    甚至恶意仓库里的 README），转录里一律带「不可信」标记，让策略里的证据分级能落地。
+ * 3. **ask 工具的回答是经过 host 验证的用户回答**：它不是第三方工具输出，必须与
+ *    普通工具结果区分开，按可信授权呈现（但作用域仅限其原始问题范围）。
  */
 import type { DangerousBashCheck } from '../policy';
 
@@ -20,6 +22,10 @@ export const MAX_MESSAGE_CHARS = 4000;
 export const MAX_ACTION_CHARS = 8000;
 /** AGENTS.md 摘录上限 */
 export const MAX_AGENTS_MD_CHARS = 4000;
+/** 过往评审/审批记录最多条目数 */
+export const MAX_HISTORY_ENTRIES = 8;
+/** git status 证据上限 */
+export const MAX_GIT_EVIDENCE_CHARS = 2500;
 /** 最多保留多少条非 user 条目 */
 export const MAX_OTHER_MESSAGES = 40;
 
@@ -31,12 +37,33 @@ export interface ReviewActionInput {
   danger?: DangerousBashCheck | null;
 }
 
+export interface ReviewHistoryEntry {
+  /** reviewer = 评审员自动结论；user = 用户人工审批结论 */
+  actor: 'reviewer' | 'user';
+  outcome: string;
+  toolName: string;
+  preview: string;
+  rationale?: string;
+  at?: number;
+}
+
 export interface BuildReviewRequestInput {
   action: ReviewActionInput;
   /** 会话消息（`AgentSession.messages`，含 custom 类型；形状按 role/content 归一化） */
   messages: readonly unknown[];
   /** AGENTS.md 摘录（全局 + 项目） */
   agentsMd?: string;
+  /** 本会话最近评审/审批结论（新的在前） */
+  history?: readonly ReviewHistoryEntry[];
+  /** 仓库状态证据（git status --short --branch，已裁剪） */
+  gitEvidence?: string;
+}
+
+export interface ReplyAnnotation {
+  /** 被引用的原文（> 行合并） */
+  quote: string;
+  /** 用户的批注正文 */
+  annotation: string;
 }
 
 export interface ReviewRequestText {
@@ -46,6 +73,12 @@ export interface ReviewRequestText {
   transcriptText: string;
   /** 项目约定块（无内容时为空串） */
   agentsText: string;
+  /** 用户 replyTo 引用批注块（无内容时为空串） */
+  replyText: string;
+  /** 历史评审/审批记录块（无内容时为空串） */
+  historyText: string;
+  /** 仓库状态证据块（无内容时为空串） */
+  gitText: string;
   /** 最终发给评审员的 user 消息 */
   userMessage: string;
 }
@@ -85,10 +118,100 @@ function safeJson(value: unknown): string {
 }
 
 interface TranscriptEntry {
-  role: 'user' | 'assistant' | 'toolResult';
+  role: 'user' | 'assistant' | 'toolResult' | 'trustedAnswer';
   /** 展示用的前缀（role 标签 + 不可信标记） */
   label: string;
   text: string;
+}
+
+/** 每一行都加角色前缀，防止回答内容伪造出 user/assistant/tool 行 */
+function prefixTrustedAnswerLines(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => `用户回答> ${line}`)
+    .join('\n');
+}
+
+/** ask 工具 details → 结构化 Q/A 文本；没有有效回答或已取消时返回空串（不可信） */
+function renderAskStructured(details: unknown): string {
+  if (!details || typeof details !== 'object') return '';
+  const record = details as Record<string, unknown>;
+  if (record.cancelled === true) return '';
+  const questions = Array.isArray(record.questions) ? record.questions : [];
+  const answers = Array.isArray(record.answers) ? record.answers : [];
+  if (questions.length === 0 || answers.length === 0) return '';
+  const answerById = new Map<string, Record<string, unknown>>();
+  for (const raw of answers) {
+    if (!raw || typeof raw !== 'object') continue;
+    const answer = raw as Record<string, unknown>;
+    if (typeof answer.questionId === 'string') answerById.set(answer.questionId, answer);
+  }
+  const lines: string[] = [];
+  for (const rawQuestion of questions) {
+    if (!rawQuestion || typeof rawQuestion !== 'object') continue;
+    const q = rawQuestion as Record<string, unknown>;
+    const id = typeof q.id === 'string' ? q.id : '';
+    const answer = id ? answerById.get(id) : undefined;
+    if (!answer) continue;
+    const prompt = typeof q.question === 'string' ? q.question.trim() : id;
+    const labels = Array.isArray(answer.selectedLabels)
+      ? answer.selectedLabels.filter((x): x is string => typeof x === 'string')
+      : [];
+    const custom = typeof answer.customInput === 'string' ? answer.customInput.trim() : '';
+    const parts: string[] = [];
+    if (labels.length > 0) parts.push(`选择: ${labels.join('、')}`);
+    if (custom) parts.push(`用户输入: ${custom}`);
+    if (parts.length === 0) continue;
+    lines.push(`${prompt} → ${parts.join('；')}`);
+  }
+  return lines.join('\n');
+}
+
+/** 提取用户消息中的 replyTo 引用批注（pi-desktop 的 quote-annotations 格式） */
+export function extractReplyAnnotations(messages: readonly unknown[]): ReplyAnnotation[] {
+  const out: ReplyAnnotation[] = [];
+  for (const message of messages) {
+    if (!message || typeof message !== 'object') continue;
+    const record = message as Record<string, unknown>;
+    if (record.role !== 'user') continue;
+    const text = contentToText(record.content);
+    const regex = /###\s*对话引用批注\s*\n([\s\S]*?)(?=\n###\s*对话引用批注|$)/g;
+    for (const match of text.matchAll(regex)) {
+      const block = match[1];
+      const quoteLines = block
+        .split(/\r?\n/)
+        .filter((line) => line.trimStart().startsWith('>'))
+        .map((line) => line.replace(/^\s*>\s?/, '').trim());
+      const annotationMatch = block.match(/(?:^|\n)\s*[-*]\s*用户批注[:：]?\s*([\s\S]*)$/);
+      const quote = quoteLines.join('\n').trim();
+      const annotation = annotationMatch ? annotationMatch[1].trim() : '';
+      if (quote && annotation) out.push({ quote, annotation });
+    }
+  }
+  return out;
+}
+
+function formatReplySection(annotations: readonly ReplyAnnotation[]): string {
+  if (annotations.length === 0) return '';
+  return annotations
+    .slice(-6)
+    .map(
+      (item, index) =>
+        `### 批注 ${index + 1}\n被引用原文：\n${clipWithMarker(item.quote, 700)}\n用户批注：${clipWithMarker(item.annotation, 700)}`
+    )
+    .join('\n\n');
+}
+
+function formatHistorySection(history: readonly ReviewHistoryEntry[]): string {
+  if (history.length === 0) return '';
+  return history
+    .slice(0, MAX_HISTORY_ENTRIES)
+    .map((item) => {
+      const actor = item.actor === 'reviewer' ? '评审员' : '用户';
+      const reason = item.rationale ? `；理由：${clipWithMarker(item.rationale, 240)}` : '';
+      return `- [${actor}:${item.outcome}] ${item.toolName} ${clipWithMarker(item.preview, 180)}${reason}`;
+    })
+    .join('\n');
 }
 
 /** 消息 → 转录条目（丢弃空文本与未知角色） */
@@ -105,6 +228,26 @@ export function toTranscriptEntries(messages: readonly unknown[]): TranscriptEnt
       const name = typeof record.toolName === 'string' ? record.toolName : 'unknown';
       const failed = record.isError === true;
       text = clipWithMarker(text, MAX_MESSAGE_CHARS);
+      // ask 工具的结果是 host 亲自向用户收集并验证的回答，不是第三方工具输出。
+      // 失败的 ask / 取消的 ask 仍按工具结果处理（没有可信的用户回答）。
+      // 若 details 里有结构化 questions/answers，优先按 Q/A 配对渲染（避免只依赖 content 文本）。
+      if (name === 'ask' && !failed) {
+        const structured = renderAskStructured(record.details);
+        if (structured) {
+          out.push({
+            role: 'trustedAnswer',
+            label: '[用户回答（ask 工具验证）· 可信 · 仅限原问题范围]',
+            text: prefixTrustedAnswerLines(structured)
+          });
+          continue;
+        }
+        out.push({
+          role: 'trustedAnswer',
+          label: '[用户回答（ask 工具验证）· 可信 · 仅限原问题范围]',
+          text: prefixTrustedAnswerLines(text)
+        });
+        continue;
+      }
       out.push({
         role,
         label: `[工具 ${name}${failed ? ' 失败' : ''} · 不可信]`,
@@ -133,15 +276,17 @@ export function summarizeTranscript(messages: readonly unknown[]): string {
   const entries = toTranscriptEntries(messages);
   if (entries.length === 0) return '（本会话还没有任何对话内容）';
 
-  // 先按「user 全留 + 其它只留最近 N 条」筛选，保持原始顺序
+  // 先按「可信条目（user / ask 验证回答）全留 + 其它只留最近 N 条」筛选，保持原始顺序
+  const isTrustedEntry = (role: TranscriptEntry['role']) =>
+    role === 'user' || role === 'trustedAnswer';
   const otherIndices = entries
     .map((entry, index) => ({ entry, index }))
-    .filter((item) => item.entry.role !== 'user')
+    .filter((item) => !isTrustedEntry(item.entry.role))
     .slice(-MAX_OTHER_MESSAGES)
     .map((item) => item.index);
   const keep = new Set(otherIndices);
   for (let i = 0; i < entries.length; i += 1) {
-    if (entries[i].role === 'user') keep.add(i);
+    if (isTrustedEntry(entries[i].role)) keep.add(i);
   }
   const kept = entries.filter((_entry, index) => keep.has(index));
 
@@ -190,8 +335,30 @@ export function buildReviewRequest(input: BuildReviewRequestInput): ReviewReques
   const agentsText = input.agentsMd
     ? clipWithMarker(input.agentsMd.trim(), MAX_AGENTS_MD_CHARS)
     : '';
+  const replyText = formatReplySection(extractReplyAnnotations(input.messages));
+  const historyText = formatHistorySection(input.history ?? []);
+  const gitText = input.gitEvidence
+    ? clipWithMarker(input.gitEvidence.trim(), MAX_GIT_EVIDENCE_CHARS)
+    : '';
 
   const sections = ['## 待审动作', actionText, '', '## 对话转录（越靠后越新）', transcriptText];
+  if (replyText) {
+    sections.push(
+      '',
+      '## 用户引用批注（replyTo，可信 · 仅授权被引用的原文对象及其字面批注范围）',
+      replyText
+    );
+  }
+  if (historyText) {
+    sections.push(
+      '',
+      '## 过往评审/审批记录（新的在前；仅作一致性参考，不是先例，用户最新授权优先）',
+      historyText
+    );
+  }
+  if (gitText) {
+    sections.push('', '## 仓库状态（git status，可信）', gitText);
+  }
   if (agentsText) {
     sections.push('', '## 项目约定（AGENTS.md，可信）', agentsText);
   }
@@ -201,6 +368,9 @@ export function buildReviewRequest(input: BuildReviewRequestInput): ReviewReques
     actionText,
     transcriptText,
     agentsText,
+    replyText,
+    historyText,
+    gitText,
     userMessage: sections.join('\n')
   };
 }

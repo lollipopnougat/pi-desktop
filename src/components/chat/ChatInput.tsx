@@ -3,6 +3,7 @@ import { usePiStore, type AgentMode, type PermissionPolicy } from '../../store/p
 import { useShallow } from 'zustand/react/shallow';
 import ModelSelector from './ModelSelector';
 import ContextIndicator from './ContextIndicator';
+import HookTrustIndicator from './HookTrustIndicator';
 import AskUserPanel from './AskUserPanel';
 import PermissionApprovalPanel from './PermissionApprovalPanel';
 import PlanReviewPanel from '../plan/PlanReviewPanel';
@@ -10,8 +11,10 @@ import MentionDropdown from './MentionDropdown';
 import QueueChips from './QueueChips';
 import ElementAnnotationCards from './ElementAnnotationCards';
 import QuoteAnnotationCards from './QuoteAnnotationCards';
+import CodeCommentCards from './CodeCommentCards';
 import { annotationImages, withAnnotationPrompt } from '../../lib/element-annotations';
 import { withQuotePrompt } from '../../lib/quote-annotations';
+import { codeCommentsMissingText, withCodeCommentsPrompt } from '../../lib/code-comments';
 import Icon from '../common/Icon';
 import GitBranchButton from '../GitBranchButton';
 import GoalBar from '../goal/GoalBar';
@@ -20,6 +23,32 @@ import { transitionSession } from '../../hooks/loadSession';
 import { confirmStopRunning } from '../../lib/stopRunningConfirm';
 import { CHAT_INPUT_DOM_ID } from '../../lib/app-commands';
 import { t } from '../../i18n/zh';
+
+const MAX_INPUT_HISTORY = 50;
+const LONG_TEXT_THRESHOLD = 500;
+const inputHistoryBySession = new Map<string, string[]>();
+
+function getInputHistory(sessionId: string | null): string[] {
+  const key = sessionId ?? '__default__';
+  let list = inputHistoryBySession.get(key);
+  if (!list) {
+    list = [];
+    inputHistoryBySession.set(key, list);
+  }
+  return list;
+}
+
+function recordInputHistory(sessionId: string | null, value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return;
+  const list = getInputHistory(sessionId);
+  if (list[list.length - 1] === trimmed) return;
+  list.push(trimmed);
+  if (list.length > MAX_INPUT_HISTORY) list.shift();
+  void window.pi
+    .setComposerState(sessionId ?? '__default__', { history: [...list] })
+    .catch(() => {});
+}
 
 function isSessionReady(): boolean {
   const state = usePiStore.getState();
@@ -69,15 +98,14 @@ export default function ChatInput() {
     streamingSendMode,
     mode,
     setMode,
-    commands,
     askQuestions,
     goalSnapshot,
-    model,
     availableModels,
     setRightPanelOpen,
     setPendingFile,
     pendingChatInput,
     setPendingChatInput,
+    pendingEditUserMessage,
     planPendingProposal
   } = usePiStore(
     useShallow((s) => ({
@@ -88,15 +116,14 @@ export default function ChatInput() {
       streamingSendMode: s.streamingSendMode,
       mode: s.mode,
       setMode: s.setMode,
-      commands: s.commands,
       askQuestions: s.askQuestions,
       goalSnapshot: s.goalSnapshot,
-      model: s.model,
       availableModels: s.availableModels,
       setRightPanelOpen: s.setRightPanelOpen,
       setPendingFile: s.setPendingFile,
       pendingChatInput: s.pendingChatInput,
       setPendingChatInput: s.setPendingChatInput,
+      pendingEditUserMessage: s.pendingEditUserMessage,
       planPendingProposal: s.planPendingProposal
     }))
   );
@@ -110,14 +137,26 @@ export default function ChatInput() {
     (s) => s.elementAnnotations.length > 0 || s.quoteAnnotations.length > 0
   );
   // 批注必须写完才能发：只标了个元素/引用却没说想干什么，模型只能猜
+  const codeComments = usePiStore((s) => s.codeComments);
   const blankAnnotationCount = usePiStore(
     (s) =>
       s.elementAnnotations.filter((item) => !item.comment.trim()).length +
       s.quoteAnnotations.filter((item) => !item.comment.trim()).length
   );
+  const hasBlankCodeComment = useMemo(() => codeCommentsMissingText(codeComments), [codeComments]);
+  const hasContent = hasAnnotations || codeComments.length > 0;
+  const blankContentCount = blankAnnotationCount + (hasBlankCodeComment ? 1 : 0);
   const [modeOpen, setModeOpen] = useState(false);
   const [permOpen, setPermOpen] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [longTextAttachment, setLongTextAttachment] = useState<{ text: string } | null>(null);
+  const [dragImageIndex, setDragImageIndex] = useState<number | null>(null);
+  const [composerLoadedKey, setComposerLoadedKey] = useState<string | null>(null);
+  const isComposingRef = useRef(false);
+  const userEditedComposerRef = useRef(false);
+  const historyIndexRef = useRef(-1);
+  const historyDraftRef = useRef('');
 
   // 模式映射辅助（避免散落的 mode === 'plan' ? ... : ... 三元）
   const modeIcon = (m: AgentMode): 'bolt' | 'clipboardList' | 'target' =>
@@ -203,6 +242,22 @@ export default function ChatInput() {
   >([]);
   const [cwd, setCwd] = useState('');
   const storeCwd = usePiStore((s) => s.cwd);
+  type EditStash = {
+    text: string;
+    images: Array<{ data: string; mediaType: string; name: string }>;
+    longText: { text: string } | null;
+  };
+  const editingUserRef = useRef<{ timestamp: number; stash: EditStash } | null>(null);
+
+  const endEditUserMessage = useCallback((restoreDraft: boolean) => {
+    const editing = editingUserRef.current;
+    editingUserRef.current = null;
+    usePiStore.getState().setPendingEditUserMessage(null);
+    if (!editing || !restoreDraft) return;
+    setText(editing.stash.text);
+    setPendingImages(editing.stash.images);
+    setLongTextAttachment(editing.stash.longText);
+  }, []);
 
   // Load cwd on mount + 同步 store cwd 变化（切换会话/项目目录时）
   useEffect(() => {
@@ -211,6 +266,7 @@ export default function ChatInput() {
   // 消费设置页注入的待输入文本（如“创建技能”按钮注入 $skill:skill-creator）
   useEffect(() => {
     if (pendingChatInput) {
+      userEditedComposerRef.current = true;
       setText(pendingChatInput);
       setPendingChatInput(null);
       // 聚焦输入框并光标置末
@@ -227,6 +283,111 @@ export default function ChatInput() {
   useEffect(() => {
     if (storeCwd) setCwd(storeCwd);
   }, [storeCwd]);
+
+  // 进入「编辑上一条用户消息」：暂存当前草稿并回填原文到输入框
+  useEffect(() => {
+    const editing = pendingEditUserMessage;
+    if (!editing) return;
+    if (editingUserRef.current?.timestamp === editing.timestamp) return;
+    if (editingUserRef.current) {
+      editingUserRef.current.timestamp = editing.timestamp;
+    } else {
+      editingUserRef.current = {
+        timestamp: editing.timestamp,
+        stash: { text, images: pendingImages, longText: longTextAttachment }
+      };
+    }
+    userEditedComposerRef.current = true;
+    setText(editing.text);
+    setPendingImages([]);
+    setLongTextAttachment(null);
+    setSendError(null);
+    historyIndexRef.current = -1;
+    historyDraftRef.current = '';
+    setTimeout(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      const pos = ta.value.length;
+      ta.setSelectionRange(pos, pos);
+    }, 0);
+  }, [pendingEditUserMessage, text, pendingImages, longTextAttachment]);
+
+  // 切换会话时放弃编辑态（草稿归旧会话，不跨会话回填）
+  useEffect(() => {
+    if (!editingUserRef.current) return;
+    editingUserRef.current = null;
+    usePiStore.getState().setPendingEditUserMessage(null);
+  }, [sessionId]);
+
+  // 按会话加载/保存草稿、长文本与输入历史（~/.pi-desktop/composer-state.json）
+  const composerKey = sessionId ?? '__default__';
+  useEffect(() => {
+    let cancelled = false;
+    userEditedComposerRef.current = false;
+    historyIndexRef.current = -1;
+    historyDraftRef.current = '';
+    setComposerLoadedKey(null);
+    void (async () => {
+      let state: Awaited<ReturnType<typeof window.pi.getComposerState>> = null;
+      try {
+        state = await window.pi.getComposerState(composerKey);
+      } catch {
+        state = null;
+      }
+      if (cancelled) return;
+      if (state?.history && state.history.length > 0) {
+        inputHistoryBySession.set(composerKey, state.history.slice(-MAX_INPUT_HISTORY));
+      }
+      if (!userEditedComposerRef.current) {
+        if (state?.draft !== undefined) setText(state.draft);
+        if (state && state.longText !== undefined) {
+          setLongTextAttachment(state.longText ? { text: state.longText } : null);
+        }
+      }
+      setComposerLoadedKey(composerKey);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [composerKey]);
+
+  useEffect(() => {
+    if (composerLoadedKey !== composerKey) return;
+    const timer = window.setTimeout(() => {
+      void window.pi
+        .setComposerState(composerKey, {
+          draft: text,
+          longText: longTextAttachment?.text ?? null
+        })
+        .catch(() => {});
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [composerKey, composerLoadedKey, text, longTextAttachment]);
+
+  // 切换会话/卸载时把待保存的草稿立即落盘，避免 400ms 防抖期间丢字
+  const draftSnapshotRef = useRef({
+    key: composerKey,
+    text,
+    longText: longTextAttachment?.text ?? null
+  });
+  useEffect(() => {
+    draftSnapshotRef.current = {
+      key: composerKey,
+      text,
+      longText: longTextAttachment?.text ?? null
+    };
+  }, [composerKey, text, longTextAttachment]);
+  useEffect(() => {
+    return () => {
+      const snap = draftSnapshotRef.current;
+      if (snap.key === composerKey && composerLoadedKey === composerKey) {
+        void window.pi
+          .setComposerState(snap.key, { draft: snap.text, longText: snap.longText })
+          .catch(() => {});
+      }
+    };
+  }, [composerKey, composerLoadedKey]);
 
   // textarea 随内容纵向自增长，超过最大高度后出现滚动条
   const MAX_TEXTAREA_HEIGHT = 240;
@@ -257,6 +418,63 @@ export default function ChatInput() {
     if (!(await confirmStopRunning(t.stopRunningActionCwd))) return;
     await transitionSession(() => window.pi.setCwd(dir));
   };
+
+  const appendLongTextAttachment = useCallback(
+    (value: string) => {
+      if (!longTextAttachment) return value;
+      const prefix = `${t.composer.longTextPrefix}`;
+      return value
+        ? `${value}\n\n${prefix}\n${longTextAttachment.text}`
+        : `${prefix}\n${longTextAttachment.text}`;
+    },
+    [longTextAttachment]
+  );
+
+  const handleConvertLongText = () => {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.length < LONG_TEXT_THRESHOLD) {
+      usePiStore.getState().showToast(t.composer.longTextTooShort, { variant: 'info' });
+      return;
+    }
+    setLongTextAttachment({ text: trimmed });
+    setText('');
+    setPlusMenuOpen(false);
+    textareaRef.current?.focus();
+  };
+
+  const navigateHistory = useCallback(
+    (direction: -1 | 1) => {
+      const history = getInputHistory(sessionId);
+      if (history.length === 0) {
+        if (direction === -1)
+          usePiStore.getState().showToast(t.composer.historyEmpty, { variant: 'info' });
+        return;
+      }
+      const current = historyIndexRef.current;
+      if (direction === -1) {
+        if (current === -1) historyDraftRef.current = text;
+        const next = Math.min(history.length - 1, current + 1);
+        historyIndexRef.current = next;
+        const value = history[history.length - 1 - next] ?? '';
+        setText(value);
+        window.setTimeout(() => {
+          const ta = textareaRef.current;
+          if (ta) ta.setSelectionRange(value.length, value.length);
+        }, 0);
+      } else if (current >= 0) {
+        const next = current - 1;
+        historyIndexRef.current = next;
+        const value =
+          next === -1 ? historyDraftRef.current : (history[history.length - 1 - next] ?? '');
+        setText(value);
+        window.setTimeout(() => {
+          const ta = textareaRef.current;
+          if (ta) ta.setSelectionRange(value.length, value.length);
+        }, 0);
+      }
+    },
+    [sessionId, text]
+  );
 
   // Mention 自动补全：state/effect/键盘导航/插入都在 hook 里
   const mention = useMention(text, setText, textareaRef);
@@ -452,22 +670,32 @@ export default function ChatInput() {
     // 批注与输入框草稿同源：取执行时的最新值，不用闭包里的旧快照
     const annotations = usePiStore.getState().elementAnnotations;
     const quotes = usePiStore.getState().quoteAnnotations;
+    const comments = usePiStore.getState().codeComments;
     // 批注截图放最前：提示词里写的是「最前面的 N 张图」
     const images = [...annotationImages(annotations), ...(pendingImagePayload() ?? [])];
     const restored = pendingImages;
+    const restoredLongText = longTextAttachment;
     setPendingImages([]);
+    setLongTextAttachment(null);
     const useSteer = alternate ? streamingSendMode !== 'steer' : streamingSendMode === 'steer';
     const send = useSteer ? window.pi.steer : window.pi.followUp;
-    const promptText = withAnnotationPrompt(withQuotePrompt(value, quotes), annotations);
+    const promptText = withCodeCommentsPrompt(
+      withAnnotationPrompt(withQuotePrompt(appendLongTextAttachment(value), quotes), annotations),
+      comments
+    );
+    recordInputHistory(sessionId, value);
+    historyIndexRef.current = -1;
     void send(promptText, images.length > 0 ? { images } : undefined)
       .then(() => {
         // 发出去才清批注：失败时用户写的东西还在
         if (annotations.length > 0) usePiStore.getState().clearElementAnnotations();
         if (quotes.length > 0) usePiStore.getState().clearQuoteAnnotations();
+        if (comments.length > 0) usePiStore.getState().clearCodeComments();
       })
       .catch((e: any) => {
         // 失败时把附件还回输入区（文本已由调用方清空），并提示错误，不静默吞掉
         if (restored.length > 0) setPendingImages((prev) => [...restored, ...prev]);
+        if (restoredLongText) setLongTextAttachment(restoredLongText);
         setSendError(e?.message || t.sendFailed);
       });
   };
@@ -476,22 +704,26 @@ export default function ChatInput() {
 
   const handleSend = useCallback(async () => {
     const raw = text.trim();
+    const stateComments = usePiStore.getState().codeComments;
     const pendingAnnotationCount =
       usePiStore.getState().elementAnnotations.length +
-      usePiStore.getState().quoteAnnotations.length;
-    // 只有批注没有正文也算有效发送（用户可能只是指着元素提一句）
+      usePiStore.getState().quoteAnnotations.length +
+      stateComments.length +
+      (longTextAttachment ? 1 : 0);
+    // 只有批注/代码评论/长文本附件没有正文也算有效发送
     if (
       (!raw && pendingAnnotationCount === 0) ||
       usePiStore.getState().isStreaming ||
       !isSessionReady()
     )
       return;
-    // 批注没写说明就不发（与发送按钮的 disabled 对应，Enter 也走同一条路）
+    // 批注/代码评论没写说明就不发（与发送按钮的 disabled 对应，Enter 也走同一条路）
     const blankAnnotations =
       usePiStore.getState().elementAnnotations.filter((item) => !item.comment.trim()).length +
       usePiStore.getState().quoteAnnotations.filter((item) => !item.comment.trim()).length;
-    if (blankAnnotations > 0) {
-      setSendError(t.annotationCommentRequired);
+    const missingComments = codeCommentsMissingText(stateComments);
+    if (blankAnnotations > 0 || missingComments) {
+      setSendError(blankAnnotations > 0 ? t.annotationCommentRequired : t.codeComment.missingText);
       return;
     }
     // 同项目其他会话在跑时的提醒蒙层未放行：不允许发送
@@ -509,19 +741,56 @@ export default function ChatInput() {
 
     // /mcp 命令：打开 MCP 状态弹窗
     if (trimmed === '/mcp' || trimmed === '/mcp ') {
-      setText('');
+      if (editingUserRef.current) endEditUserMessage(true);
+      else setText('');
       usePiStore.getState().setMcpStatusOpen(true);
       return;
     }
 
+    // 编辑上一条用户消息：先把会话树回退到该消息之前，再以新内容重新发送
+    const editingInfo = editingUserRef.current;
+    if (editingInfo) {
+      if (usePiStore.getState().isStreaming) return;
+      try {
+        const entryId = await window.pi.findUserMessageEntry(editingInfo.timestamp);
+        if (!entryId) {
+          setSendError(t.editUserMessageNotFound);
+          return;
+        }
+        const ok = await transitionSession(
+          () => window.pi.navigateTree(entryId),
+          t.editUserMessageRewinding,
+          { recordNav: false }
+        );
+        if (!ok) return;
+      } catch (e: any) {
+        setSendError(e?.message || t.editUserMessageNotFound);
+        return;
+      }
+    }
+
     setText('');
-    // 批注：引用块 + 页面元素块先后拼在正文后面，元素截图作为图片附件（放最前，与编号对应）
+    historyIndexRef.current = -1;
+    historyDraftRef.current = '';
+    // 回退成功：先结束编辑态，暂存草稿留到待发附件清空后再回填
+    const editStash = editingInfo?.stash;
+    if (editingInfo) endEditUserMessage(false);
+    // 批注：引用块 + 页面元素块 + 代码评论先后拼在正文后面，元素截图作为图片附件（放最前，与编号对应）
     const annotations = usePiStore.getState().elementAnnotations;
     const quotes = usePiStore.getState().quoteAnnotations;
-    const promptText = withAnnotationPrompt(withQuotePrompt(trimmed, quotes), annotations);
+    const comments = stateComments;
+    const sentLongText = longTextAttachment;
+    const baseText = appendLongTextAttachment(trimmed);
+    const promptText = withCodeCommentsPrompt(
+      withAnnotationPrompt(withQuotePrompt(baseText, quotes), annotations),
+      comments
+    );
+    recordInputHistory(sessionId, trimmed);
+    setLongTextAttachment(null);
     const clearAnnotations = () => {
       if (annotations.length > 0) usePiStore.getState().clearElementAnnotations();
       if (quotes.length > 0) usePiStore.getState().clearQuoteAnnotations();
+      if (comments.length > 0) usePiStore.getState().clearCodeComments();
     };
 
     // goal 模式：若当前无 active goal，发送内容即作为目标创建并启动自治循环
@@ -539,6 +808,11 @@ export default function ChatInput() {
       }
       const created = await window.pi.goal.create(promptText);
       clearAnnotations();
+      if (editStash) {
+        setText(editStash.text);
+        setPendingImages(editStash.images);
+        setLongTextAttachment(editStash.longText);
+      }
       if (created?.queued) {
         usePiStore.getState().showToast(t.promptQueued, { variant: 'info' });
       }
@@ -551,6 +825,12 @@ export default function ChatInput() {
     // 失败时把附件/批注原样还回去（与 dispatchWhileStreaming 同一套语义）。
     const sentImages = pendingImages;
     setPendingImages([]);
+    // 编辑上一条消息：此时待发附件已清空，回填进入编辑前的草稿（不被后续清理覆盖）
+    if (editStash) {
+      setText(editStash.text);
+      setPendingImages(editStash.images);
+      setLongTextAttachment(editStash.longText);
+    }
     clearAnnotations();
     let result: { queued: boolean } | undefined;
     try {
@@ -574,11 +854,22 @@ export default function ChatInput() {
     } catch (e: any) {
       // 发送失败：把附件与批注还回输入区（期间新加的内容排在它们前面）
       if (sentImages.length > 0) setPendingImages((prev) => [...sentImages, ...prev]);
+      if (sentLongText) setLongTextAttachment(sentLongText);
       annotations.forEach((item) => usePiStore.getState().addElementAnnotation(item));
       quotes.forEach((item) => usePiStore.getState().addQuoteAnnotation(item));
+      if (comments.length > 0) usePiStore.getState().setCodeComments(comments);
       setSendError(e?.message || t.sendFailed);
     }
-  }, [text, pendingImages, availableModels, busyBlocked]);
+  }, [
+    text,
+    pendingImages,
+    availableModels,
+    busyBlocked,
+    longTextAttachment,
+    appendLongTextAttachment,
+    sessionId,
+    endEditUserMessage
+  ]);
 
   // Handle image paste
   const handlePaste = (e: React.ClipboardEvent) => {
@@ -655,8 +946,34 @@ export default function ChatInput() {
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // IME（中文/日文输入法）组合输入期间的按键不参与快捷键 / 发送 / 历史导航
+    if (isComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
     // Mention 导航：交给 hook，若已消费则不再走后续逻辑
     if (mention.onKeyDown(e)) return;
+
+    // 输入历史：↑ 在光标位于开头（或正在浏览历史）时回退，↓ 前进/恢复草稿
+    if (
+      (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !mention.mentionActive
+    ) {
+      const el = e.currentTarget;
+      const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+      const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
+      if (e.key === 'ArrowUp' && (atStart || historyIndexRef.current >= 0)) {
+        e.preventDefault();
+        navigateHistory(-1);
+        return;
+      }
+      if (e.key === 'ArrowDown' && historyIndexRef.current >= 0 && atEnd) {
+        e.preventDefault();
+        navigateHistory(1);
+        return;
+      }
+    }
 
     // Shift+Tab: cycle thinking level
     if (e.key === 'Tab' && e.shiftKey) {
@@ -672,9 +989,11 @@ export default function ChatInput() {
       if (usePiStore.getState().isStreaming) {
         const raw = text.trim();
         const trimmed = raw.startsWith('$skill:') ? raw.replace(/^\$skill:/, '/skill:') : raw;
-        if (hasAnnotations && blankAnnotationCount > 0) {
-          setSendError(t.annotationCommentRequired);
-        } else if (trimmed || hasAnnotations) {
+        if (hasContent && blankContentCount > 0) {
+          setSendError(
+            blankAnnotationCount > 0 ? t.annotationCommentRequired : t.codeComment.missingText
+          );
+        } else if (trimmed || hasContent) {
           // /goal 命令在 streaming 时直接走 IPC(扩展命令不能 steer)
           if (trimmed.toLowerCase() === '/goal pause') {
             window.pi.goal.pause();
@@ -704,9 +1023,11 @@ export default function ChatInput() {
       }
       const raw = text.trim();
       const trimmed = raw.startsWith('$skill:') ? raw.replace(/^\$skill:/, '/skill:') : raw;
-      if (hasAnnotations && blankAnnotationCount > 0) {
-        setSendError(t.annotationCommentRequired);
-      } else if (trimmed || hasAnnotations) {
+      if (hasContent && blankContentCount > 0) {
+        setSendError(
+          blankAnnotationCount > 0 ? t.annotationCommentRequired : t.codeComment.missingText
+        );
+      } else if (trimmed || hasContent) {
         sendOtherWhileStreaming(trimmed);
         setText('');
       }
@@ -715,9 +1036,24 @@ export default function ChatInput() {
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
+    userEditedComposerRef.current = true;
+    historyIndexRef.current = -1;
+    historyDraftRef.current = '';
     setText(newText);
-    // Mention 触发检测交给 hook
-    mention.detect(newText, e.target.selectionStart);
+    // 中文输入法组合期间不触发 @/$/ 下拉，组合结束后再检测
+    if (!isComposingRef.current && !(e.nativeEvent as InputEvent).isComposing) {
+      mention.detect(newText, e.target.selectionStart);
+    }
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+  };
+
+  const handleCompositionEnd = (e: React.CompositionEvent<HTMLTextAreaElement>) => {
+    isComposingRef.current = false;
+    const el = e.currentTarget;
+    mention.detect(el.value, el.selectionStart);
   };
 
   return (
@@ -771,11 +1107,92 @@ export default function ChatInput() {
       {/* 页面元素批注（在浏览器里标记的元素，发送时并入提示词） */}
       <ElementAnnotationCards />
 
+      {/* 代码评论卡片（来自编辑器选区或回复代码块，发送时并入提示词） */}
+      <CodeCommentCards />
+
+      {/* 长文本附件（由输入内容折叠而来，发送时完整保留） */}
+      {longTextAttachment && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-od-border-light bg-od-bg-alt px-3 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2 text-od-text-dim">
+            <Icon name="file" className="w-3 shrink-0" />
+            <span className="truncate font-medium text-od-text-bright">
+              {t.composer.longTextTitle}
+            </span>
+            <span className="shrink-0">
+              {t.composer.longTextChars(longTextAttachment.text.length)}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                userEditedComposerRef.current = true;
+                setText(longTextAttachment.text);
+                setLongTextAttachment(null);
+                setPlusMenuOpen(false);
+                setTimeout(() => {
+                  const ta = textareaRef.current;
+                  if (!ta) return;
+                  ta.focus();
+                  ta.setSelectionRange(ta.value.length, ta.value.length);
+                }, 0);
+              }}
+              title={t.composer.longTextEdit}
+              aria-label={t.composer.longTextEdit}
+              className="flex h-5 items-center gap-1 rounded px-1.5 text-od-text-dim hover:bg-od-bg-hover hover:text-od-text-bright"
+            >
+              <Icon name="edit" className="w-3" />
+              {t.composer.longTextEdit}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLongTextAttachment(null)}
+              title={t.composer.longTextRemove}
+              aria-label={t.composer.longTextRemove}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-od-text-dim hover:bg-od-bg-hover hover:text-od-text-bright"
+            >
+              <Icon name="close" className="w-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Pending images */}
       {pendingImages.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
           {pendingImages.map((img, i) => (
-            <div key={`img-${i}`} className="relative">
+            <div
+              key={`img-${i}`}
+              draggable
+              onDragStart={(e) => {
+                setDragImageIndex(i);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/pi-image-index', String(i));
+              }}
+              onDragEnd={() => setDragImageIndex(null)}
+              onDragOver={(e) => {
+                if (dragImageIndex === null) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (dragImageIndex === null || dragImageIndex === i) return;
+                setPendingImages((prev) => {
+                  const next = [...prev];
+                  const [moved] = next.splice(dragImageIndex, 1);
+                  if (!moved) return prev;
+                  next.splice(i, 0, moved);
+                  return next;
+                });
+                setDragImageIndex(null);
+              }}
+              title={t.composer.imageDragHint}
+              className={`relative cursor-grab active:cursor-grabbing ${
+                dragImageIndex === i ? 'opacity-50' : ''
+              }`}
+            >
               <img
                 src={`data:${img.mediaType};base64,${img.data}`}
                 alt={img.name}
@@ -825,6 +1242,26 @@ export default function ChatInput() {
         </div>
       )}
 
+      {/* 编辑上一条用户消息：顶部状态条（提交后回退会话树并重发，取消恢复原草稿） */}
+      {pendingEditUserMessage && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-od-accent/40 bg-od-accent/10 px-3 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <Icon name="edit" className="w-3 shrink-0 text-od-accent" />
+            <span className="shrink-0 font-medium text-od-accent">{t.editingUserMessageTitle}</span>
+            <span className="truncate text-od-text-dim">{t.editingUserMessageHint}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => endEditUserMessage(true)}
+            title={t.editUserMessageCancel}
+            className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-text-bright"
+          >
+            <Icon name="close" className="w-3" />
+            {t.editUserMessageCancel}
+          </button>
+        </div>
+      )}
+
       {/* Goal 状态条（流式时隐藏） */}
       <GoalBar />
 
@@ -844,6 +1281,8 @@ export default function ChatInput() {
             id={CHAT_INPUT_DOM_ID}
             value={text}
             onChange={handleChange}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             readOnly={busyBlocked}
@@ -870,6 +1309,7 @@ export default function ChatInput() {
             items={mention.mentionItems}
             index={mention.mentionIndex}
             type={mention.mentionType}
+            query={mention.mentionQuery}
             listRef={mention.listRef}
             onSelect={mention.insert}
           />
@@ -886,14 +1326,62 @@ export default function ChatInput() {
               onChange={handleFileInputChange}
               className="hidden"
             />
-            <button
-              onClick={handleFileUpload}
-              disabled={isStreaming}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-text-bright disabled:opacity-30"
-              title="上传图片或文本文件"
-            >
-              <Icon name="upload" />
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setPlusMenuOpen((open) => !open)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-text-bright"
+                title={t.composer.plusMenu}
+                aria-label={t.composer.plusMenu}
+              >
+                <Icon name="plus" />
+              </button>
+              {plusMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setPlusMenuOpen(false)} />
+                  <div className="absolute bottom-full left-0 z-20 mb-1 w-56 rounded-lg border border-od-border-light bg-od-bg-alt py-1 shadow-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        handleFileUpload();
+                      }}
+                      disabled={isStreaming}
+                      className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs text-od-text-bright transition-colors hover:bg-od-bg-hover disabled:opacity-40"
+                    >
+                      <Icon name="upload" className="mt-0.5 w-3 shrink-0" />
+                      <span>{t.composer.attach}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConvertLongText}
+                      disabled={isStreaming}
+                      title={t.composer.longTextDesc}
+                      className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs text-od-text-bright transition-colors hover:bg-od-bg-hover disabled:opacity-40"
+                    >
+                      <Icon name="file" className="mt-0.5 w-3 shrink-0" />
+                      <span className="flex flex-col gap-0.5">
+                        <span>{t.composer.longText}</span>
+                        <span className="text-od-text-dim">{t.composer.longTextDesc}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setText('');
+                        setLongTextAttachment(null);
+                        setPendingImages([]);
+                        setPlusMenuOpen(false);
+                        textareaRef.current?.focus();
+                      }}
+                      className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs text-od-text-bright transition-colors hover:bg-od-bg-hover"
+                    >
+                      <Icon name="close" className="mt-0.5 w-3 shrink-0" />
+                      <span>{t.composer.clear}</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
             {/* Mode selector */}
             <div className="relative">
               <button
@@ -994,6 +1482,7 @@ export default function ChatInput() {
                 </>
               )}
             </div>
+            <HookTrustIndicator />
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
             {!compact && <ContextIndicator />}
@@ -1010,8 +1499,8 @@ export default function ChatInput() {
                 disabled={
                   isSessionLoading ||
                   sessionRevision === null ||
-                  (!text.trim() && !hasAnnotations) ||
-                  blankAnnotationCount > 0 ||
+                  (!text.trim() && !hasContent) ||
+                  blankContentCount > 0 ||
                   availableModels.length === 0
                 }
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:opacity-80 active:opacity-70 disabled:opacity-30 ${
@@ -1022,8 +1511,10 @@ export default function ChatInput() {
                       : 'bg-od-accent'
                 }`}
                 title={
-                  blankAnnotationCount > 0
-                    ? t.annotationCommentRequired
+                  blankContentCount > 0
+                    ? blankAnnotationCount > 0
+                      ? t.annotationCommentRequired
+                      : t.codeComment.missingText
                     : availableModels.length === 0
                       ? t.noModelsConfigured
                       : t.send
@@ -1031,12 +1522,16 @@ export default function ChatInput() {
               >
                 <Icon name="send" className="w-3" />
               </button>
-            ) : text.trim() || hasAnnotations ? (
+            ) : text.trim() || hasContent || longTextAttachment ? (
               <button
                 onClick={() => {
                   if (!isSessionReady()) return;
-                  if (hasAnnotations && blankAnnotationCount > 0) {
-                    setSendError(t.annotationCommentRequired);
+                  if (hasContent && blankContentCount > 0) {
+                    setSendError(
+                      blankAnnotationCount > 0
+                        ? t.annotationCommentRequired
+                        : t.codeComment.missingText
+                    );
                     return;
                   }
                   const raw = text.trim();
@@ -1046,7 +1541,7 @@ export default function ChatInput() {
                   sendWhileStreaming(trimmed);
                   setText('');
                 }}
-                disabled={isSessionLoading || sessionRevision === null || blankAnnotationCount > 0}
+                disabled={isSessionLoading || sessionRevision === null || blankContentCount > 0}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:opacity-80 active:opacity-70 disabled:opacity-30 ${
                   mode === 'plan'
                     ? 'bg-od-purple'

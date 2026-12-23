@@ -1,6 +1,6 @@
 {
   "name": "pi-desktop",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "Pi Desktop App - AI coding assistant powered by pi agent SDK",
   "license": "MIT",
   "main": "dist-electron/main.js",
@@ -28,8 +28,8 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"electron/**/*.ts\" \"preload.ts\""
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "^1.4.0",
-    "@earendil-works/pi-coding-agent": "^1.4.0",
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "monaco-editor": "^0.52.0",
     "monaco-themes": "^0.4.8",

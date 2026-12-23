@@ -99,22 +99,30 @@ const mocks = vi.hoisted(() => {
   const views: WebContentsView[] = [];
   const sent: any[][] = [];
   const registered = new Map<string, unknown>();
-  return { WebContentsView, views, sent, registered };
+  const sessionHandlers: Record<string, any> = {};
+  const sessionMock = {
+    setPermissionCheckHandler: (handler: any) => {
+      sessionHandlers.check = handler;
+    },
+    setPermissionRequestHandler: (handler: any) => {
+      sessionHandlers.request = handler;
+    },
+    setDevicePermissionHandler: (handler: any) => {
+      sessionHandlers.device = handler;
+    },
+    setDisplayMediaRequestHandler: (handler: any) => {
+      sessionHandlers.display = handler;
+    },
+    on: vi.fn(),
+    clearStorageData: vi.fn(async () => {}),
+    clearCache: vi.fn(async () => {})
+  };
+  return { WebContentsView, views, sent, registered, sessionMock, sessionHandlers };
 });
 
 vi.mock('electron', () => ({
   WebContentsView: mocks.WebContentsView,
-  session: {
-    fromPartition: () => ({
-      setPermissionCheckHandler: vi.fn(),
-      setPermissionRequestHandler: vi.fn(),
-      setDevicePermissionHandler: vi.fn(),
-      setDisplayMediaRequestHandler: vi.fn(),
-      on: vi.fn(),
-      clearStorageData: vi.fn(async () => {}),
-      clearCache: vi.fn(async () => {})
-    })
-  },
+  session: { fromPartition: () => mocks.sessionMock },
   shell: { openExternal: vi.fn(async () => {}) }
 }));
 
@@ -156,6 +164,40 @@ describe('BrowserController', () => {
     mocks.views.length = 0;
     mocks.sent.length = 0;
     mocks.registered.clear();
+    for (const key of Object.keys(mocks.sessionHandlers)) delete mocks.sessionHandlers[key];
+  });
+
+  it('denies browser permissions, device access, and display capture (fail-closed)', async () => {
+    const controller = new BrowserController();
+    controller.attachWindow(createWindow() as any);
+    await controller.setEnabled(true);
+
+    expect(mocks.sessionHandlers.check?.(null, 'media', 'https://example.com', {})).toBe(false);
+    const requestCallback = vi.fn();
+    mocks.sessionHandlers.request?.(null, 'geolocation', requestCallback, {});
+    expect(requestCallback).toHaveBeenCalledWith(false);
+    expect(mocks.sessionHandlers.device?.(null, 'hid', {}, {})).toBe(false);
+    const displayCallback = vi.fn();
+    mocks.sessionHandlers.display?.({}, displayCallback);
+    expect(displayCallback).toHaveBeenCalledWith({});
+  });
+
+  it('allows unload when a page has a beforeunload confirmation handler', async () => {
+    const controller = new BrowserController();
+    controller.attachWindow(createWindow() as any);
+    await controller.setEnabled(true);
+    await controller.open('example.com');
+    const event = { preventDefault: vi.fn() };
+    mocks.views[0].webContents.emit('will-prevent-unload', event);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains stale refs with tab/snapshot recovery guidance', async () => {
+    const controller = new BrowserController();
+    controller.attachWindow(createWindow() as any);
+    await controller.setEnabled(true);
+    await controller.open('example.com');
+    await expect(controller.click(undefined, 'e9')).rejects.toThrow(/tabs[\s\S]*snapshot/);
   });
 
   it('creates isolated views, updates bounds, and destroys tabs when disabled', async () => {
@@ -332,11 +374,26 @@ describe('BrowserController 标记元素', () => {
     const webContents = mocks.views[0].webContents;
     webContents.executeJavaScript = vi.fn(async () => picked) as any;
     let crop: any = null;
-    webContents.capturePage = vi.fn(async (rect: any) => {
-      crop = rect;
+    const capture = vi.fn(async (rect?: any) => {
+      // 现在取整帧（不传 rect），再在主进程按帧/视口比例 crop
+      expect(rect).toBeUndefined();
       return {
         isEmpty: () => false,
-        getSize: () => ({ width: 100, height: 40 }),
+        getSize: () => ({ width: 800, height: 600 }),
+        crop: (region: any) => {
+          crop = region;
+          return {
+            isEmpty: () => false,
+            getSize: () => ({ width: region.width, height: region.height }),
+            resize: () => ({
+              isEmpty: () => false,
+              getSize: () => ({ width: 100, height: 40 }),
+              toPNG: () => Buffer.from('cropped')
+            }),
+            toPNG: () => Buffer.from('cropped'),
+            toDataURL: () => 'data:image/png;base64,Y3JvcHBlZA=='
+          };
+        },
         resize: () => ({
           getSize: () => ({ width: 100, height: 40 }),
           toPNG: () => Buffer.from('cropped')
@@ -344,11 +401,13 @@ describe('BrowserController 标记元素', () => {
         toPNG: () => Buffer.from('cropped'),
         toDataURL: () => 'data:image/png;base64,Y3JvcHBlZA=='
       };
-    }) as any;
+    });
+    webContents.capturePage = capture as any;
 
     const result = await controller.pickElement();
     expect(result.element).toEqual(picked);
     expect(crop).toEqual({ x: 10, y: 20, width: 100, height: 40 });
+    expect(capture).toHaveBeenCalledTimes(1);
     // 截图只截元素矩形：整页截图会白花掉几万 token
     expect(result.image).toEqual({
       data: Buffer.from('cropped').toString('base64'),

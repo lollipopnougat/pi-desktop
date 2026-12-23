@@ -1,5 +1,6 @@
 import type { TurnChanges, TurnFileChange } from '../../types/shared';
 import { aggregateTurnChanges } from '../../lib/turn-changes';
+import { classifyTurnFailure, type TurnFailure } from '../../lib/turn-failure';
 
 /** SDK 消息内容可混合正文、思考与多个工具；分组必须按内容块而非消息数量进行。 */
 export interface ToolCallBlock {
@@ -40,6 +41,8 @@ export type ChatRenderItem =
       isStreaming: boolean;
       showActions: boolean;
       copyText?: string;
+      /** 错误/中断占位条目：由 TurnFailedCard 展示，不直接用 AssistantMessage 渲染 */
+      isFailure?: boolean;
     };
 
 export interface ChatTurn {
@@ -48,6 +51,10 @@ export interface ChatTurn {
   items: ChatRenderItem[];
   /** 本轮内 agent 改过的文件（渲染「本次改动」卡片）；本轮没有文件改动时不设置 */
   changes?: TurnChanges;
+  /** 本轮失败/中断信息（TurnFailedCard 展示） */
+  failure?: TurnFailure;
+  /** 从用户发消息到本轮最后一条消息的耗时（毫秒）；无时间戳时不设置 */
+  durationMs?: number;
 }
 
 /**
@@ -83,6 +90,31 @@ export function groupChatItemsByTurn(
       turns.push(turn);
     }
     turn.items.push(item);
+  }
+  for (const turn of turns) {
+    let lastTs = turn.userTimestamp ?? 0;
+    for (const item of turn.items) {
+      if (item.type === 'user') continue;
+      if (item.type === 'assistant') {
+        const ts = item.message.timestamp;
+        if (typeof ts === 'number' && ts > lastTs) lastTs = ts;
+        const failure = classifyTurnFailure({
+          stopReason: item.message.stopReason,
+          errorMessage: item.message.errorMessage
+        });
+        if (
+          failure &&
+          (item.isFailure || failure.kind === 'aborted' || item.message.stopReason === 'error')
+        ) {
+          if (item.isFailure || failure.kind === 'aborted' || item.message.stopReason === 'error') {
+            turn.failure = failure;
+          }
+        }
+      }
+    }
+    if (turn.userTimestamp && lastTs > turn.userTimestamp) {
+      turn.durationMs = lastTs - turn.userTimestamp;
+    }
   }
   if (!changeByToolCall || changeByToolCall.size === 0) return turns;
 
@@ -161,7 +193,19 @@ function createBuilder(seed?: ChatItemBuildState) {
         key: `error:${messageKey}`,
         message: { ...message, content: [] },
         isStreaming: false,
-        showActions: false
+        showActions: false,
+        isFailure: true
+      });
+    }
+    if (message.stopReason === 'aborted') {
+      flushActivities();
+      items.push({
+        type: 'assistant',
+        key: `aborted:${messageKey}`,
+        message: { ...message, content: [] },
+        isStreaming: false,
+        showActions: false,
+        isFailure: true
       });
     }
     const lastTextIndex = content.reduce(

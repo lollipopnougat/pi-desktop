@@ -27,6 +27,8 @@ interface McpServerSession {
   tools: Array<{ name: string; description: string; inputSchema: any }>;
   connectedAt: number;
   close?: () => Promise<void>;
+  /** 连接时使用的配置，用于配置热更新时判断是否变更 */
+  entry?: McpServerEntry;
 }
 
 export interface BuiltinMcpConnection {
@@ -119,6 +121,83 @@ class McpManager {
     await Promise.all(allServers.map(([name, entry]) => this.connect(name, entry).catch(() => {})));
   }
 
+  /**
+   * 配置热生效：重读当前 cwd 的 MCP 配置（全局 + 项目级合并）。
+   * - 已删除/禁用/配置变更的非内置服务器先断开；
+   * - 之前已连接但配置未变保持连接；
+   * - 新增且启用的全局服务器在 autoConnectOnSession 开启时自动连接；
+   * - 内置服务（pi-browser）单独管理，不在此重连。
+   * 返回变化摘要，供 IPC 与 UI 提示。
+   */
+  async reloadConfig(): Promise<{
+    added: string[];
+    removed: string[];
+    changed: string[];
+    connected: string[];
+    failed: Array<{ name: string; error: string }>;
+  }> {
+    const config = loadMcpConfig(this.currentCwd);
+    const added: string[] = [];
+    const removed: string[] = [];
+    const changed: string[] = [];
+    const connected: string[] = [];
+    const failed: Array<{ name: string; error: string }> = [];
+
+    const names = Array.from(this.sessions.keys());
+    for (const name of names) {
+      if (this.builtins.has(name)) continue;
+      const session = this.sessions.get(name);
+      const next = config.mcpServers[name];
+      const prevKey = JSON.stringify(session?.entry ?? {});
+      const nextKey = JSON.stringify(next ?? {});
+      if (!next) {
+        removed.push(name);
+        await this.disconnect(name);
+      } else if (next.disabled) {
+        changed.push(name);
+        await this.disconnect(name);
+      } else if (prevKey !== nextKey) {
+        changed.push(name);
+        await this.disconnect(name);
+      }
+    }
+
+    for (const [name, entry] of Object.entries(config.mcpServers)) {
+      if (this.builtins.has(name) || entry.disabled || !(entry.command || entry.url)) continue;
+      if (this.sessions.has(name)) continue;
+      if (changed.includes(name)) {
+        // 配置变过的服务器立即重连（保持用户原本的连接意图）
+        const status = await this.connect(name, entry);
+        if (status.connected && status.toolCount >= 0) connected.push(name);
+        else if (status.error) failed.push({ name, error: status.error });
+        continue;
+      }
+      if (this.sessions.has(name)) continue;
+      if (autoConnectOnSession) {
+        added.push(name);
+        const status = await this.connect(name, entry);
+        if (status.connected) connected.push(name);
+        else if (status.error) failed.push({ name, error: status.error });
+      } else if (!names.includes(name)) {
+        added.push(name);
+      }
+    }
+    return { added, removed, changed, connected, failed };
+  }
+
+  /** 开启自动连接后，把当前配置里启用且未连接的服务器立即连上（热生效） */
+  async connectEnabledServers(): Promise<string[]> {
+    const config = loadMcpConfig(this.currentCwd);
+    const connected: string[] = [];
+    for (const [name, entry] of Object.entries(config.mcpServers)) {
+      if (this.builtins.has(name) || entry.disabled || !(entry.command || entry.url)) continue;
+      if (this.sessions.has(name) || this.connecting.has(name)) continue;
+      const status = await this.connect(name, entry);
+      if (status.connected) connected.push(name);
+    }
+    return connected;
+  }
+
   /** 连接单个 MCP 服务器（懒连接入口） */
   async connect(name: string, entry: McpServerEntry): Promise<McpServerStatus> {
     if (this.builtins.has(name)) return this.connectBuiltin(name);
@@ -148,7 +227,8 @@ class McpManager {
         name,
         client,
         tools,
-        connectedAt: Date.now()
+        connectedAt: Date.now(),
+        entry
       };
       this.sessions.set(name, session);
 

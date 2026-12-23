@@ -9,28 +9,35 @@
  */
 import { ipcMain } from 'electron';
 import { execFile } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import type { PiBridgeContext } from './types';
 
 /** 带 5s 超时执行 git 命令 */
 function git(
   args: string[],
-  cwd: string
+  cwd: string,
+  timeoutMs = 5000
 ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
   return new Promise((resolve) => {
     try {
-      execFile('git', args, { cwd, timeout: 5000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
-        if (err) {
-          const code = (err as any)?.code;
-          // code 128 = git 仓库错误（非 repo 等）；ENOENT = git 未安装
-          resolve({
-            ok: false,
-            error: code === 'ENOENT' ? 'git-not-installed' : String((err as any)?.message || err)
-          });
-        } else {
-          resolve({ ok: true, stdout: stdout || '' });
+      execFile(
+        'git',
+        args,
+        { cwd, timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024 },
+        (err, stdout) => {
+          if (err) {
+            const code = (err as any)?.code;
+            // code 128 = git 仓库错误（非 repo 等）；ENOENT = git 未安装
+            resolve({
+              ok: false,
+              error: code === 'ENOENT' ? 'git-not-installed' : String((err as any)?.message || err)
+            });
+          } else {
+            resolve({ ok: true, stdout: stdout || '' });
+          }
         }
-      });
+      );
     } catch (err: any) {
       resolve({ ok: false, error: String(err?.message || err) });
     }
@@ -122,4 +129,110 @@ export function registerGitIpc(ctx: PiBridgeContext) {
     if (!r.ok) return { ok: false, error: r.error };
     return { ok: true };
   });
+
+  /** 列出 git worktree（含主工作树与附加工作树） */
+  ipcMain.handle('pi:gitWorktreeList', async (_e, cwdInput?: string) => {
+    const cwd = resolveCwd(cwdInput);
+    const installed = await isGitInstalled();
+    if (!installed) return { installed: false, isRepo: false, worktrees: [] };
+    const r = await git(['worktree', 'list', '--porcelain'], cwd);
+    if (!r.ok) return { installed: true, isRepo: false, worktrees: [] };
+    const worktrees: Array<{
+      path: string;
+      head: string;
+      branch: string | null;
+      detached: boolean;
+      bare: boolean;
+      isMain: boolean;
+    }> = [];
+    let current: Record<string, any> | null = null;
+    const flush = () => {
+      if (!current?.path) return;
+      worktrees.push({
+        path: current.path,
+        head: current.head || '',
+        branch: current.branch ? String(current.branch).replace(/^refs\/heads\//, '') : null,
+        detached: !!current.detached,
+        bare: !!current.bare,
+        isMain: worktrees.length === 0
+      });
+      current = null;
+    };
+    for (const line of r.stdout.split('\n')) {
+      if (!line.trim()) {
+        flush();
+        continue;
+      }
+      if (line.startsWith('worktree ')) {
+        flush();
+        current = { path: line.slice('worktree '.length).trim() };
+      } else if (current) {
+        if (line.startsWith('HEAD ')) current.head = line.slice(5).trim();
+        else if (line.startsWith('branch ')) current.branch = line.slice(7).trim();
+        else if (line.trim() === 'detached') current.detached = true;
+        else if (line.trim() === 'bare') current.bare = true;
+      }
+    }
+    flush();
+    return { installed: true, isRepo: worktrees.length > 0, worktrees };
+  });
+
+  /** 新建 git worktree：在仓库同级 <repo>-worktrees/<branch> 创建并检出分支 */
+  ipcMain.handle('pi:gitWorktreeAdd', async (_e, branchInput: string, cwdInput?: string) => {
+    const cwd = resolveCwd(cwdInput);
+    const branch = typeof branchInput === 'string' ? branchInput.trim() : '';
+    if (
+      !branch ||
+      branch.length > 120 ||
+      /[\s`$;&|\\~^:?*[\]]/.test(branch) ||
+      branch.startsWith('-')
+    ) {
+      return { ok: false, error: 'invalid branch name' };
+    }
+    const top = await git(['rev-parse', '--show-toplevel'], cwd);
+    if (!top.ok) return { ok: false, error: top.error };
+    const root = path.resolve(top.stdout.trim());
+    const target = path.join(
+      path.dirname(root),
+      `${path.basename(root)}-worktrees`,
+      branch.replace(/[/\\]/g, '-')
+    );
+    try {
+      if (fs.existsSync(target)) return { ok: false, error: 'worktree path already exists' };
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+    } catch (err: any) {
+      return { ok: false, error: String(err?.message || err) };
+    }
+    const exists = await git(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], cwd);
+    const args = exists.ok
+      ? ['worktree', 'add', target, branch]
+      : ['worktree', 'add', '-b', branch, target];
+    const added = await git(args, cwd, 15000);
+    if (!added.ok) return { ok: false, error: added.error };
+    return { ok: true, path: target, branch };
+  });
+
+  /** 移除附加 git worktree（拒绝移除主工作树与当前工作目录） */
+  ipcMain.handle(
+    'pi:gitWorktreeRemove',
+    async (_e, worktreePath: string, cwdInput?: string, force?: boolean) => {
+      const cwd = resolveCwd(cwdInput);
+      const target = typeof worktreePath === 'string' ? path.resolve(worktreePath) : '';
+      if (!target) return { ok: false, error: 'invalid worktree path' };
+      if (target === path.resolve(cwd))
+        return { ok: false, error: 'cannot remove current workspace' };
+      const list = await git(['worktree', 'list', '--porcelain'], cwd);
+      if (!list.ok) return { ok: false, error: list.error };
+      const paths = list.stdout
+        .split('\n')
+        .filter((line) => line.startsWith('worktree '))
+        .map((line) => path.resolve(line.slice('worktree '.length).trim()));
+      if (!paths.includes(target)) return { ok: false, error: 'not a registered worktree' };
+      if (paths[0] === target) return { ok: false, error: 'cannot remove main worktree' };
+      const args = ['worktree', 'remove', ...(force ? ['--force'] : []), target];
+      const removed = await git(args, cwd, 15000);
+      if (!removed.ok) return { ok: false, error: removed.error };
+      return { ok: true };
+    }
+  );
 }
