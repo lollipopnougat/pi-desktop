@@ -1,0 +1,103 @@
+tests/worktree/paths.test.ts
+  s_91ea24f2a84b98::t_c0bb6af8657982 1-58
+README.md
+  s_91ea24f2a84b98::t_b1b29e53564661 128,223,233,244,298
+src/components/GitBranchButton.tsx
+  s_91ea24f2a84b98::t_24e0d53bd604ae 137-139,149-151,179-186,191
+src/components/settings/AppearanceTab.tsx
+  s_d7adffeda2a396::t_c1e4c6006779fe 37-38,430-469
+  s_d7adffeda2a396::t_c3ecfc7b592f4b 470-472
+electron/worktree/config.ts
+  s_91ea24f2a84b98::t_a7fab2ade6df87 1-90
+src/i18n/zh.ts
+  s_91ea24f2a84b98::t_cef8d80003db40 339-363,686
+  s_d7adffeda2a396::t_a1abda0708eac5 992-996
+  s_d7adffeda2a396::t_977b53e09cf0eb 1406-1411,1428
+  s_d7adffeda2a396::t_c15b83d2d6802b 171
+electron/ipc/model-ipc.ts
+  s_d7adffeda2a396::t_4bd1be00ef3d7b 5,160-228
+  s_d7adffeda2a396::t_0ba90697c66f55 229
+electron/worktree/paths.ts
+  s_91ea24f2a84b98::t_73733054b7dcbc 1-42
+electron/worktree/registry.ts
+  s_91ea24f2a84b98::t_6fffbf4c12f976 1-134
+src/components/settings/WorktreeTab.tsx
+  s_91ea24f2a84b98::t_ed6973aa0f3bbb 1-238
+src/components/chat/MentionDropdown.tsx
+  s_d7adffeda2a396::t_95c4fbfdb07f4a 58
+tests/worktree/registry.test.ts
+  s_91ea24f2a84b98::t_45ec6eb90c987e 1-122
+electron/ipc/worktree-ipc.ts
+  s_91ea24f2a84b98::t_e4b5f51b287de0 1-33
+electron/pi-bridge.ts
+  s_91ea24f2a84b98::t_4d40b844bf46c0 32,1459
+src/components/Footer.tsx
+  s_d7adffeda2a396::t_487ad2bfdcd6ab 41-47,104-108
+src/types/pi.d.ts
+  s_d7adffeda2a396::t_273f683ae258d9 1398
+  s_d7adffeda2a396::t_5282edf32f0a3d 1389-1397
+  s_91ea24f2a84b98::t_5719c29a921b5e 322-342,1512-1519,1820-1826
+  s_d7adffeda2a396::t_83d37f890795de 1017-1018
+  s_91ea24f2a84b98::t_999ca5fe8aa813 1827-1828
+preload.ts
+  s_d7adffeda2a396::t_eb884fbbb6c7c9 85-90
+  s_91ea24f2a84b98::t_98eacd3686fe8d 220-224
+src/components/settings/settings-nav.ts
+  s_91ea24f2a84b98::t_a9eff0df63cc94 27,62-63,158,290-302
+  s_d7adffeda2a396::t_32f79e200fe07b 160-163
+  s_91ea24f2a84b98::t_c701cdf34317c4 159
+electron/ipc/git-ipc.ts
+  s_91ea24f2a84b98::t_3a6696add0de14 15-17,183-186,201-204,211-222,224-234,237-239,242-249,272-276
+src/store/pi-store.ts
+  s_d7adffeda2a396::t_b6b6711f34f3a0 861
+  s_d7adffeda2a396::t_964af766d1801f 491-492,613-614,699-700,814-815,920-927,1061,1406-1408
+  s_d7adffeda2a396::t_9672643c268a69 1409
+src/components/SettingsPage.tsx
+  s_91ea24f2a84b98::t_3f5b81096e6d40 18,37
+tests/worktree/config.test.ts
+  s_91ea24f2a84b98::t_0c880b73d43208 1-103
+tests/settings/settings-nav.test.ts
+  s_91ea24f2a84b98::t_2b9717c9aa2cc9 95
+  s_91ea24f2a84b98::t_a3b7a354fd7ddf 15,94,96-100
+  s_91ea24f2a84b98::t_d54360de70e4c7 101-102
+AGENTS.md
+  s_91ea24f2a84b98::t_c9d6f8cbb2d2e2 38,50,70,95-96,217,226,228,375
+package.json
+  h_cc604c9bda8355 3
+src/components/settings/AgentTab.tsx
+  s_d7adffeda2a396::t_2400a1f017bc79 1,70-98,104,106-107,111,113-114,116-117,131,151-165,170-182,190-242,244-253
+src/components/chat/ChatInput.tsx
+  s_d7adffeda2a396::t_2ba7303d2bb29f 1313-1314
+  s_d7adffeda2a396::t_f82955a728e392 133,958-959,962-964,970,976
+  s_d7adffeda2a396::t_0577428359ab6d 109-110,128-129,877-913,1312,1315-1341
+  s_d7adffeda2a396::t_677ebef41a6257 1342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b9a5e282b30194070c3bd9e03a1de6030e65cdb3",
+  "prompts": {},
+  "humans": {
+    "h_cc604c9bda8355": {
+      "author": "lollipopnougat <ab2defg145@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_91ea24f2a84b98": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2b086-ff51-71c5-89d8-15b2eba46f3c",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "lollipopnougat <ab2defg145@gmail.com>"
+    },
+    "s_d7adffeda2a396": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2b072-79cf-71c5-89d8-15b1512ff4e1",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "lollipopnougat <ab2defg145@gmail.com>"
+    }
+  }
+}
