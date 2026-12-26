@@ -2,6 +2,7 @@ import { ipcMain } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { getAgentDir } from '../provider-config';
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { buildModelPresets } from '../model-presets';
 import type { ModelPreset } from '../../src/types/model-preset';
 import type { PiBridgeContext } from './types';
@@ -155,6 +156,76 @@ export function registerModelIpc(ctx: PiBridgeContext & { modelRuntime: any }) {
     fs.writeFileSync(tmp, JSON.stringify(existing, null, 2), 'utf-8');
     fs.renameSync(tmp, fullPath);
   };
+
+  // === 默认思考强度（~/.pi-desktop/settings.json 的 defaultThinkingLevel） ===
+  // SDK 新建会话时读该字段（缺省 'medium'），并按模型能力 clamp 到支持的等级。
+  const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+  const readDefaultThinkingLevel = (): string | null => {
+    try {
+      const raw = JSON.parse(fs.readFileSync(settingsPath(), 'utf-8'));
+      const level = typeof raw?.defaultThinkingLevel === 'string' ? raw.defaultThinkingLevel : '';
+      return level || null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** 只改 defaultThinkingLevel，其余字段原样保留；null = 清除该键 */
+  const writeDefaultThinkingLevel = (level: string | null) => {
+    const fullPath = settingsPath();
+    let existing: Record<string, unknown> = {};
+    try {
+      existing = JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
+    } catch {
+      /* 无则新建 */
+    }
+    if (level) {
+      existing.defaultThinkingLevel = level;
+    } else {
+      delete existing.defaultThinkingLevel;
+    }
+    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+    const tmp = `${fullPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(existing, null, 2), 'utf-8');
+    fs.renameSync(tmp, fullPath);
+  };
+
+  ipcMain.handle('pi:getDefaultThinkingLevel', async () => {
+    return readDefaultThinkingLevel();
+  });
+
+  ipcMain.handle('pi:setDefaultThinkingLevel', async (_e, level: string | null) => {
+    try {
+      if (level !== null && !(THINKING_LEVELS as readonly string[]).includes(level)) {
+        return { ok: false, error: `invalid thinking level: ${level}` };
+      }
+      writeDefaultThinkingLevel(level);
+      const sm = ctx.sessionFor().session?.settingsManager ?? ctx.runtime?.settingsManager;
+      await sm?.reload?.().catch?.(() => {});
+      return { ok: true, level };
+    } catch (err) {
+      return { ok: false, error: String(err) };
+    }
+  });
+
+  // 指定模型支持的思考等级（设置页默认思考强度下拉按所选默认模型过滤）；
+  // 未指定或模型不存在时返回常见等级，实际建会话时 SDK 会按模型能力 clamp。
+  ipcMain.handle(
+    'pi:getDefaultModelThinkingLevels',
+    async (_e, provider: string | null, modelId: string | null) => {
+      const fallback = ['off', 'minimal', 'low', 'medium', 'high'];
+      if (!provider || !modelId) return fallback;
+      try {
+        const model = ctx.modelRuntime?.getModel?.(provider, modelId);
+        if (!model) return fallback;
+        const levels = getSupportedThinkingLevels(model);
+        return Array.isArray(levels) && levels.length > 0 ? levels : ['off'];
+      } catch {
+        return fallback;
+      }
+    }
+  );
 
   ipcMain.handle('pi:getDefaultModel', async () => {
     return readDefaultModel();

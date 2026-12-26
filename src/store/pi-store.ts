@@ -488,6 +488,8 @@ export interface PiState {
   monacoIndentGuides: boolean;
   // 聊天区书签指示器
   showBookmarks: boolean;
+  /** 输入框上方的快捷回复按钮（按钮文案即发送内容） */
+  quickReplies: string[];
   /** 显示模型思考块（false = 对话中隐藏 thinking block） */
   showThinkingBlocks: boolean;
   /** 连续工具活动默认收起为摘要 */
@@ -608,6 +610,8 @@ export interface PiState {
   setMonacoIndentGuides: (v: boolean) => void;
   /** 聊天区书签指示器开关（持久化到 ui-config.json） */
   setShowBookmarks: (v: boolean) => void;
+  /** 快捷回复按钮列表（持久化到 ui-config.json） */
+  setQuickReplies: (list: string[]) => void;
   setShowThinkingBlocks: (v: boolean) => void;
   setCollapseToolCalls: (v: boolean) => void;
   /** 同项目并发提醒开关（持久化到 ui-config.json） */
@@ -692,6 +696,8 @@ export interface PiState {
 // UI 偏好持久化到 ~/.pi-desktop/ui-config.json（经 window.pi.getUiSettings / setUiSettings IPC），
 // 不再使用 localStorage。store 初始化时用默认值（避免启动闪烁），
 // App 挂载后调用 loadUiSettings() 异步拉取真实值覆盖。
+export const DEFAULT_QUICK_REPLIES = ['继续', '好的，按推荐实施'];
+
 export const FONT_SIZE_MIN = 12;
 export const FONT_SIZE_MAX = 999; // 不限制上限，仅作为 clamp 上界防止异常值
 export const FONT_SIZE_DEFAULT = 14;
@@ -805,6 +811,8 @@ export interface UiSettings {
   mode?: AgentMode;
   fileTreeWidth?: number;
   showBookmarks?: boolean;
+  /** 输入框上方的快捷回复按钮（按钮文案即发送内容） */
+  quickReplies?: string[];
   showThinkingBlocks?: boolean;
   collapseToolCalls?: boolean;
   sameProjectBusyWarn?: boolean;
@@ -850,7 +858,7 @@ function saveSetting(key: keyof UiSettings, value: number | string | boolean) {
 /** 写入非标量字段（对象/数组，如快捷键表）：整份替换，主进程侧是浅合并 */
 function saveSettings(patch: Record<string, unknown>) {
   if (typeof window === 'undefined' || !window.pi?.setUiSettings) return;
-  // 这里的 patch 只用于对象字段（目前只有 shortcuts），宽类型到具体 UiSettings 需要一次转换
+  // 这里的 patch 用于非标量字段（shortcuts / quickReplies），宽类型到具体 UiSettings 需要一次转换
   window.pi.setUiSettings(patch as Parameters<typeof window.pi.setUiSettings>[0]).catch(() => {});
 }
 
@@ -909,6 +917,14 @@ export function normalizeUiSettings(ui: UiSettings): Partial<UiSettings> {
     if (field === 'translucentPanels' && typeof value === 'boolean')
       patch.translucentPanels = value;
     if (field === 'showBookmarks' && typeof value === 'boolean') patch.showBookmarks = value;
+    if (field === 'quickReplies' && Array.isArray(value)) {
+      patch.quickReplies = value
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .slice(0, 50);
+      continue;
+    }
     if (field === 'showThinkingBlocks' && typeof value === 'boolean')
       patch.showThinkingBlocks = value;
     if (field === 'collapseToolCalls' && typeof value === 'boolean')
@@ -1042,6 +1058,7 @@ const initialPreferences = {
   monacoStickyScroll: false,
   monacoIndentGuides: true,
   showBookmarks: true,
+  quickReplies: [...DEFAULT_QUICK_REPLIES],
   showThinkingBlocks: true,
   collapseToolCalls: true,
   // 同项目已有其他会话在跑时提醒一次（输入框蒙层，可在设置页关闭）
@@ -1385,6 +1402,10 @@ export const usePiStore = create<PiState>((set, get) => ({
   setShowBookmarks: (v) => {
     saveSetting('showBookmarks', v);
     set({ showBookmarks: v });
+  },
+  setQuickReplies: (list) => {
+    saveSettings({ quickReplies: list });
+    set({ quickReplies: list });
   },
   setShowThinkingBlocks: (v) => {
     saveSetting('showThinkingBlocks', v);

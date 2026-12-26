@@ -35,7 +35,7 @@ npm run test:coverage  # Vitest + 覆盖率报告
 - 类型检查：`npx tsc -b`（无输出即通过）
 - Lint：`npm run lint`（应保持 0 error）
 - 格式：`npm run format` 提交前统一格式
-- 测试：`npm test`（Vitest，`tests/` 按领域分目录，共 134 个测试文件；单领域用 `npx vitest run tests/<领域>`）。覆盖会话加载与生命周期、记忆流水线、子 agent、权限与决策模型、Goal/Plan 状态机与持久化、后台任务、浏览器、日志、统计、MCP 配置、git-ai、模型预设、聊天辅助与纯工具函数
+- 测试：`npm test`（Vitest，`tests/` 按领域分目录，共 137 个测试文件；单领域用 `npx vitest run tests/<领域>`）。覆盖会话加载与生命周期、记忆流水线、子 agent、权限与决策模型、Goal/Plan 状态机与持久化、后台任务、浏览器、日志、统计、MCP 配置、git-ai、工作树、模型预设、聊天辅助与纯工具函数
 - 首次 `npm install` 会跑 `postinstall`：`scripts/fix-pty-perm.js`（node-pty 权限）+ `scripts/patch-pi-loader.js`（SDK 扩展加载器补丁）
 
 ## 架构与进程模型
@@ -47,7 +47,7 @@ Electron 主进程 (electron/)
    ├── main.ts            入口，创建 BrowserWindow、菜单、单实例锁、退出确认（最先导入 config-dir 设置配置目录）
    ├── config-dir.ts      定义 ~/.pi-desktop 配置目录（设置 PI_CODING_AGENT_DIR 环境变量重定向 SDK 默认路径）
    ├── pi-bridge.ts       核心：封装 pi SDK 的 AgentSession/ModelRuntime，注册全部 IPC handler
-   ├── ipc/               按功能拆分的 IPC handler（23 个 registerXxxIpc，注册顺序见 pi-bridge.ts）
+   ├── ipc/               按功能拆分的 IPC handler（24 个 registerXxxIpc，注册顺序见 pi-bridge.ts）
    ├── provider-config.ts 读写 ~/.pi-desktop/models.json（自定义 provider 配置）+ 通用 /v1/models 拉取
    ├── model-presets.ts   由 SDK 内置模型目录构建的预设索引（IPC pi:getModelPresets）
    ├── goal/ plan/        长任务：目标状态机与计划模式（controller/extension/tools/persistence）
@@ -67,6 +67,7 @@ Electron 主进程 (electron/)
    ├── statistics/        用量统计（worker 线程扫描会话 JSONL，usage-worker.ts 是独立构建入口）
    ├── logs/              分通道 JSONL 日志（logger/channel-logs/agent-events/classifier-log）
    ├── git-ai/            改动溯源（config/paths/status/extension）
+   ├── worktree/          工作树配置 / 路径解析 / 受管注册表（config/paths/registry）
    ├── tools/             注入给模型的自定义工具（todo/ask/mcp/read_img）
    ├── session-access.ts  会话替换锁与消息快照；runtime-lifecycle.ts 负责 runtime 释放
    └── sandbox-extension.ts 沙箱扩展（占位，未接入 pi-bridge）
@@ -91,6 +92,8 @@ Electron 主进程 (electron/)
   - `composer-state.json` —— 按会话缓存的输入框草稿与输入历史（`electron/ipc/composer-ipc.ts`，容量/过期清理）
   - `file-history/` —— 每轮 write/edit 前快照与索引（`electron/file-history/extension.ts`，单文件 5MB 上限、每会话 50 轮、每轮 200 文件、全局 80 会话；`electron/ipc/file-history-ipc.ts`）
   - `git-ai.json` —— git-ai 改动溯源（启用/路径/上报范围）
+  - `worktree.json` —— 工作树配置（根目录 / 创建前 fetch / 删除前确认，`electron/worktree/config.ts`）
+  - `worktrees.json` —— 受管工作树注册表（仅登记 pi-desktop 创建的，`electron/worktree/registry.ts`）
   - `web-search.json` —— 内置网络搜索（开关/搜索源/条数/自建 SearXNG 地址，见 `electron/web-search/config.ts`）
   - `subagents.json` —— 子智能体开关（`enabled`，关闭后不向 agent 注入 `task` 工具，见 `electron/subagents/config.ts`）
   - `mcp.json` / `mcp-cache.json` —— MCP 服务器配置与缓存
@@ -211,7 +214,7 @@ Electron 主进程 (electron/)
 | 压缩 / 上下文体验     | `electron/compaction/extension.ts`、`electron/context-usage.ts`                                                                         | `misc-ipc.ts`（`pi:getCompactionSettings` / `set`、`setCompactionCustomInstructions`） | `chat/ContextIndicator.tsx`、`chat/ContextDetailModal.tsx`、`settings/AgentTab.tsx`（CompactionSection）               | 智能体配置         |
 | 文件历史 / 自动标题   | `electron/file-history/extension.ts`、`electron/auto-title.ts`                                                                          | `file-history-ipc.ts`                                                                  | `chat/TurnChangesCard.tsx`、`hooks/usePiEvent.ts`                                                                      | —                  |
 | 中断提醒 / 失败卡片   | `electron/interruption/extension.ts`、`electron/ipc/misc-ipc.ts`（`pi:getTurnFailure`）                                                 | `misc-ipc.ts`                                                                          | `chat/TurnFailedCard.tsx`、`chat/chat-items.ts`、`chat/ChatStream.tsx`                                                 | —                  |
-| 工作树管理            | `electron/ipc/git-ipc.ts`（list/add/remove）                                                                                            | `git-ipc.ts`                                                                           | `GitBranchButton.tsx`                                                                                                  | —                  |
+| 工作树管理            | `electron/worktree/`（config/paths/registry）、`electron/ipc/{git,worktree}-ipc.ts`（list/add/remove + 配置/受管列表）                       | `git-ipc.ts`、`worktree-ipc.ts`                                                            | `GitBranchButton.tsx`、`settings/WorktreeTab.tsx`                                                                      | 工作树             |
 | Composer 持久化       | `electron/ipc/composer-ipc.ts`（`pi:composer:load/save/clear`）                                                                         | `composer-ipc.ts`                                                                      | `chat/ChatInput.tsx`、`lib/composer-state.ts`                                                                          | —                  |
 
 > 记忆 / 子 agent / 后台任务三个面板都在**右侧工作区**里（聊天头部对应按钮打开对应标签，记忆按钮还带待审核候选角标）；关掉最后一个标签时右侧面板自动收起。
@@ -220,9 +223,9 @@ Electron 主进程 (electron/)
 
 ### 设置页（`src/components/SettingsPage.tsx`）
 
-全屏浮层（`fixed inset-0 z-50`，必须让开标题栏 drag 区），左栏分组导航（带设置搜索）+ 右栏内容；12 个 tab 组件都在 `src/components/settings/`：
+全屏浮层（`fixed inset-0 z-50`，必须让开标题栏 drag 区），左栏分组导航（带设置搜索）+ 右栏内容；13 个 tab 组件都在 `src/components/settings/`：
 
-`界面 AppearanceTab` / `键盘快捷键 ShortcutsTab` / `模型配置 ModelsTab` / `决策模型 ClassifierTab` / `智能体配置 AgentTab` / `记忆系统 MemoryTab` / `浏览器 BrowserTab` / `钩子 HooksTab` / `Skill 管理 SkillsTab` / `MCP 服务器 McpTab` / `数据统计 StatisticsTab` / `日志 LogsTab`
+`界面 AppearanceTab` / `键盘快捷键 ShortcutsTab` / `模型配置 ModelsTab` / `决策模型 ClassifierTab` / `智能体配置 AgentTab` / `记忆系统 MemoryTab` / `工作树 WorktreeTab` / `浏览器 BrowserTab` / `钩子 HooksTab` / `Skill 管理 SkillsTab` / `MCP 服务器 McpTab` / `数据统计 StatisticsTab` / `日志 LogsTab`
 
 **导航与搜索集中声明在 `src/components/settings/settings-nav.ts`**（左栏顺序 + 分组 + 搜索目录，纯数据 + 纯函数，有单测）：
 
@@ -369,7 +372,7 @@ Electron 主进程 (electron/)
 - **中断提醒与失败卡片**：`interruptionExtensionFactory()` 在 `agent_end` 检测 `stopReason==='aborted'` 或 `errorMessage` 匹配 aborted/cancelled/canceled 时置 `pendingReminder`，下一轮 `before_agent_start` 且 `event.messageType==='user'` 才注入隐藏 custom message（custom run 不消费）；`pi:getTurnFailure`/`TurnFailedCard` 根据错误文本分类（限流/鉴权/超时/上下文/网络/服务端/未知）展示 HTTP 状态、code、requestId 与「继续」按钮
 - **自动标题（`electron/auto-title.ts`）**：首轮 `agent_end` 后调 `maybeGenerateSessionTitle`，`WeakSet<AgentSession>` 保证每会话只尝试一次，已有 `sessionName` 不覆盖；用 `session.model ?? modelRuntime.getAvailableSnapshot()[0]` 的 `completeSimple`（maxTokens 64、15s timeout），清洗去标题前缀/引号并截断 24 字，成功后 `session.setSessionName` 并通过 `slot.deliver({type:'session_title_updated',...})` 通知焦点树刷新
 - **MCP 配置热生效**：`McpManager.reloadConfig()` 重读当前 cwd 合并配置，断开已删除/禁用/配置变更的非内置服务器并重连变更项，开启 `autoConnectOnSession` 时连接新增服务器，返回 `{added,removed,changed,connected,failed}`；`pi:saveMcpConfig`/`saveProjectMcpConfig` 返回 `sync`，`McpTab` 用 `i18n.mcpSyncSummary` toast 提示；开启 `setMcpAutoConnect(true)` 时调 `connectEnabledServers()`。内置 `pi-browser` 不参与重连
-- **Worktree 管理**：`electron/ipc/git-ipc.ts` 新增 `pi:gitWorktreeList/Add/Remove`（分支名校验、`<repo>-worktrees/<branch>` 目录、已存在分支直接检出否则 `-b`、remove 拒绝主工作树与当前 cwd、dirty 需 force 确认）；`GitBranchButton` 下拉底部提供新建/打开/移除（打开走 `confirmStopRunning` + `transitionSession(() => window.pi.setCwd(path))`）
+- **Worktree 管理**：`electron/ipc/git-ipc.ts` 新增 `pi:gitWorktreeList/Add/Remove`（分支名校验、删除拒绝主工作树与当前 cwd、dirty 需 force 确认）；`electron/worktree/paths.ts` 解析目标目录：默认 `<repo 同级>/<repo>-worktrees/<branch>`，`worktree.json` 的 `root` 非空时 `<root>/<repo>-worktrees/<branch>`（支持 `~`、必须是绝对路径，分支名中的 `/` `\` 替换为 `-`）；`gitWorktreeAdd` 每次调用现读配置，`fetchBeforeCreate` 且存在远端时先 `git fetch --prune`（15s 超时，失败仍继续创建并返回 `fetchWarning`，UI 用 `t.gitWorktreeFetchWarning` 警告），本地有分支直接检出、否则查找 `refs/remotes/<remote>/<branch>`（`--track -b`）或 `-b` 新建，成功后登记到 `electron/worktree/registry.ts` 的 `~/.pi-desktop/worktrees.json`（仅 pi-desktop 创建的；`listExistingManagedWorktrees` 过滤并清理不存在目录），移除成功后注销；设置页「工作树」tab（`settings/WorktreeTab.tsx`，`electron/ipc/worktree-ipc.ts`）配置 root / fetchBeforeCreate / askBeforeDelete（`askBeforeDelete=false` 跳过手动删除的首个确认，脏工作树强制移除仍确认）并列出受管工作树可刷新/移除。`GitBranchButton` 下拉底部提供新建/打开/移除（打开走 `confirmStopRunning` + `transitionSession(() => window.pi.setCwd(path))`）。回归测试：`tests/worktree/*`、`tests/settings/settings-nav.test.ts`。未做（Codex 对应项）：自动删除旧工作树、`worktrees to keep` 上限与恢复快照
 - **Composer 持久化与输入细节**：`electron/ipc/composer-ipc.ts` 把草稿/历史存到 `~/.pi-desktop/composer-state.json`，load/save 支持 `{key,maxEntries,maxDraftChars,maxAgeMs}`；`ChatInput` 用 `composerKey`/`composerLoadedKey` 同步防回写；长文本附件可展开回输入框编辑；`MentionDropdown` 分组渲染并高亮查询、`compositionstart/end` 时 Enter 只确认 IME 不选中；图片附件支持拖拽排序（含无 `dataTransfer` 的降级拖拽）。`useMention` 会读取最新 `mentionQuery/mentionStart` 避免快速键入后 Enter 用旧值
 - **TurnDiff 与 TurnFold**：`src/lib/turn-diff.worker.ts` 独立 worker 计算整份前后内容（4s 超时回退主线程），`resolveTurnFileDiffFast` 供 ReviewPanel/RightWorkspace 使用，失败时打开实际文件；`DiffViewer` mount 后用 `revealLineInCenter` 滚到首个变化；`RightWorkspace` 在激活/再次打开文件标签时 `refreshFileTab` 刷新预览；`ChatTurnView` 已完成轮次可折叠中间步骤（`turn-folded` 存在 `ui-config.json`，流式/失败展开），`TurnChangesCard` 留在折叠态外
 - **「帮我审批」（`reviewer-auto`）的不变量**：① 评审员**绝不**给 `bash`（pi-desktop 没有 OS 级 sandbox，给了 `bash` 就等于给了写文件与联网能力；只给 `read/grep/find/ls`）；② 评审 session 用 `SessionManager.inMemory` + `noExtensions: true`，所以它自己不会被权限闸门包住、不会递归审批，也不污染 `sessions/`；③ 风险底线写在**代码层**而不是提示词里（`verdict.ts` 把 `allow+critical` 改写成 deny、把 `allow+high` 且无授权的改写成 deny），且 `REVIEWER_FLOOR_CATEGORIES` 只含 `disk-write` / `self-modify`——**不要扩大到全部危险类目**，否则第 5 档会退化成 `ask-all`；④ 评审放行不登记 `sessionAllowedTools`（否则同类工具后续完全绕过评审 = 退化成 `allow-all` 的子集）；⑤ **白名单内的安全调用必须短路、不跑评审员**（否则每次 read/ls 都是一次模型往返，一轮任务慢 3-5 倍），但**危险规则优先于短路**（`checkDangerousToolCall` 命中时不吃会话放行/白名单）；⑥ **用户通过 ask 工具给出的回答视为可信授权**（只在 `reviewer/context.ts` 把 `ask` 工具结果中 `details.answer` 渲染为独立可信段；工具结果原文、助手消息里的「用户已同意」等不算授权，且 `details.answer` 缺失/空时忽略），防止评审员把任意工具输出当用户授权；勿绕过该过滤直接读原始转录。失败语义有意与 Codex 相反：桌面端有人在场，默认 `onFailure='ask-user'` 回退人工，而不是 fail-closed 拒绝。

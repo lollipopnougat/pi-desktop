@@ -106,7 +106,8 @@ export default function ChatInput() {
     pendingChatInput,
     setPendingChatInput,
     pendingEditUserMessage,
-    planPendingProposal
+    planPendingProposal,
+    quickReplies
   } = usePiStore(
     useShallow((s) => ({
       isStreaming: s.isStreaming,
@@ -124,10 +125,12 @@ export default function ChatInput() {
       pendingChatInput: s.pendingChatInput,
       setPendingChatInput: s.setPendingChatInput,
       pendingEditUserMessage: s.pendingEditUserMessage,
-      planPendingProposal: s.planPendingProposal
+      planPendingProposal: s.planPendingProposal,
+      quickReplies: s.quickReplies
     }))
   );
   const hasMessages = usePiStore((s) => s.messages.length > 0);
+  const commands = usePiStore((s) => s.commands);
   // 本会话空闲、但同项目已有其他会话在跑：先拦一道，用户点“仍然继续”才放行。
   // 本会话自己正在跑时不拦（那时输入框是用来引导/排队的，拦了反而妨碍）。
   const busyBlocked =
@@ -871,6 +874,43 @@ export default function ChatInput() {
     endEditUserMessage
   ]);
 
+  /** 快捷回复按钮：把按钮文案直接作为用户消息发送（不读写输入框草稿） */
+  const handleQuickReply = useCallback(
+    async (value: string) => {
+      const trimmed = value.trim();
+      if (!trimmed || busyBlocked || !isSessionReady()) return;
+      const state = usePiStore.getState();
+      if (state.availableModels.length === 0) {
+        setSendError(t.noModelsConfigured);
+        return;
+      }
+      setSendError(null);
+      recordInputHistory(sessionId, trimmed);
+      try {
+        if (state.isStreaming) {
+          const send = state.streamingSendMode === 'steer' ? window.pi.steer : window.pi.followUp;
+          await send(trimmed);
+          return;
+        }
+        const curGoal = state.goalSnapshot?.goal;
+        if (
+          state.mode === 'goal' &&
+          (!curGoal || curGoal.status === 'complete') &&
+          !trimmed.startsWith('/')
+        ) {
+          const created = await window.pi.goal.create(trimmed);
+          if (created?.queued) usePiStore.getState().showToast(t.promptQueued, { variant: 'info' });
+          return;
+        }
+        const result = await window.pi.prompt(trimmed);
+        if (result?.queued) usePiStore.getState().showToast(t.promptQueued, { variant: 'info' });
+      } catch (e: any) {
+        setSendError(e?.message || t.quickReplySendFail);
+      }
+    },
+    [busyBlocked, sessionId]
+  );
+
   // Handle image paste
   const handlePaste = (e: React.ClipboardEvent) => {
     const items = e.clipboardData.items;
@@ -915,21 +955,25 @@ export default function ChatInput() {
 
   /**
    * 从输入框文本中解析出所有 $skill:<name> 引用，用于在输入框上方展示为可点击 chip。
-   * 匹配 $skill:name（name 为小写字母/数字/连字符），去重保序。
+   * 匹配 $skill:name（name 为小写字母/数字/连字符），并校验该名称确实是当前可用技能
+   * （否则编辑名称时删掉几个字符，残留的前缀也会被当成技能显示 chip）。
    */
   const referencedSkills = useMemo(() => {
+    const skillNames = new Set(
+      commands.filter((c) => c.source === 'skill').map((c) => c.name.replace(/^skill:/, ''))
+    );
     const matches = text.match(/\$skill:([a-z0-9][a-z0-9-]*)/g) || [];
     const seen = new Set<string>();
     const names: string[] = [];
     for (const m of matches) {
       const name = m.slice(7); // strip '$skill:'
-      if (!seen.has(name)) {
+      if (skillNames.has(name) && !seen.has(name)) {
         seen.add(name);
         names.push(name);
       }
     }
     return names;
-  }, [text]);
+  }, [text, commands]);
 
   /** 点击技能 chip：在右侧代码边栏打开对应 SKILL.md */
   const handleOpenSkill = useCallback(
@@ -1264,6 +1308,37 @@ export default function ChatInput() {
 
       {/* Goal 状态条（流式时隐藏） */}
       <GoalBar />
+
+      {/* 快捷回复按钮区（按钮文案即发送的用户消息） */}
+      {hasMessages &&
+        !askQuestions &&
+        !planPendingProposal &&
+        quickReplies.some((reply) => reply.trim().length > 0) && (
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            {quickReplies
+              .filter((reply) => reply.trim().length > 0)
+              .map((reply, index) => {
+                const label = reply.trim();
+                return (
+                  <button
+                    key={`${index}-${label}`}
+                    type="button"
+                    onClick={() => void handleQuickReply(label)}
+                    disabled={
+                      isSessionLoading ||
+                      sessionRevision === null ||
+                      busyBlocked ||
+                      availableModels.length === 0
+                    }
+                    title={label}
+                    className="max-w-full truncate rounded-full border border-od-border-light bg-od-bg-alt px-3 py-1 text-xs text-od-text-bright transition-colors hover:border-od-accent/60 hover:bg-od-bg-hover active:bg-od-border disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+          </div>
+        )}
 
       {/* Input area - unified rounded container */}
       <div

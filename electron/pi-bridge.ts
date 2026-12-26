@@ -29,6 +29,7 @@ import { registerComposerIpc } from './ipc/composer-ipc';
 import { registerFileHistoryIpc } from './ipc/file-history-ipc';
 import { registerMemoryIpc } from './ipc/memory-ipc';
 import { registerGitIpc } from './ipc/git-ipc';
+import { registerWorktreeIpc } from './ipc/worktree-ipc';
 import { registerGitAiIpc } from './ipc/git-ai-ipc';
 import { registerPermissionIpc } from './ipc/permission-ipc';
 import { registerSubagentIpc } from './ipc/subagent-ipc';
@@ -1455,6 +1456,7 @@ export class PiBridge {
     registerStatisticsIpc();
     registerMemoryIpc(this);
     registerGitIpc(this);
+    registerWorktreeIpc();
     registerGitAiIpc();
     registerPermissionIpc(this);
     registerSubagentIpc(this);

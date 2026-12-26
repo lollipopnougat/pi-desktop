@@ -15,6 +15,7 @@ import StatisticsTab from './settings/StatisticsTab';
 import ClassifierTab from './settings/ClassifierTab';
 import LogsTab from './settings/LogsTab';
 import ShortcutsTab from './settings/ShortcutsTab';
+import WorktreeTab from './settings/WorktreeTab';
 import {
   SETTINGS_GROUPS,
   flattenSettingsResults,
@@ -33,6 +34,7 @@ const TAB_CONTENT: Record<SettingsTabKey, () => JSX.Element> = {
   classifier: ClassifierTab,
   agent: AgentTab,
   memory: MemoryTab,
+  worktree: WorktreeTab,
   browser: BrowserTab,
   hooks: HooksTab,
   skills: SkillsTab,

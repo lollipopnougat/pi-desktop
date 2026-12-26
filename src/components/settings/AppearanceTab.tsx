@@ -34,6 +34,8 @@ export default function AppearanceTab() {
   const setTerminalShell = usePiStore((s) => s.setTerminalShell);
   const showBookmarks = usePiStore((s) => s.showBookmarks);
   const setShowBookmarks = usePiStore((s) => s.setShowBookmarks);
+  const quickReplies = usePiStore((s) => s.quickReplies);
+  const setQuickReplies = usePiStore((s) => s.setQuickReplies);
   const showThinkingBlocks = usePiStore((s) => s.showThinkingBlocks);
   const setShowThinkingBlocks = usePiStore((s) => s.setShowThinkingBlocks);
   const collapseToolCalls = usePiStore((s) => s.collapseToolCalls);
@@ -422,6 +424,49 @@ export default function AppearanceTab() {
               ariaLabel={t.sameProjectBusyWarn}
             />
           </div>
+        </div>
+      </div>
+
+      {/* 快捷回复 section */}
+      <div className="mb-4">
+        <h3 className="mb-2 text-xs font-semibold text-od-text">{t.quickReplies}</h3>
+        <div className="space-y-2 rounded border border-od-border bg-od-bg-alt px-3 py-2.5">
+          <div className="text-xs text-od-text-dim">{t.quickRepliesDesc}</div>
+          {quickReplies.length === 0 && (
+            <div className="text-xs text-od-text-dim">{t.quickReplyEmpty}</div>
+          )}
+          {quickReplies.map((reply, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={reply}
+                placeholder={t.quickReplyPlaceholder}
+                onChange={(e) => {
+                  const next = [...quickReplies];
+                  next[index] = e.target.value;
+                  setQuickReplies(next);
+                }}
+                className="min-w-0 flex-1 rounded border border-od-border-light bg-od-bg-alt px-2 py-1 text-xs text-od-text-bright focus:border-od-accent/70 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setQuickReplies(quickReplies.filter((_, i) => i !== index))}
+                title={t.quickReplyDelete}
+                aria-label={t.quickReplyDelete}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-od-border-light text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-red"
+              >
+                <Icon name="delete" className="w-3" />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => setQuickReplies([...quickReplies, ''])}
+            className="flex items-center gap-1 rounded border border-od-border-light px-2 py-1 text-xs text-od-text-dim transition-colors hover:bg-od-bg-hover hover:text-od-text-bright"
+          >
+            <Icon name="plus" className="w-3" />
+            {t.quickReplyAdd}
+          </button>
         </div>
       </div>
 

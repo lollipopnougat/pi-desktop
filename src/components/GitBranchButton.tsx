@@ -134,6 +134,9 @@ export default function GitBranchButton({
       const r = await window.pi.gitWorktreeAdd(branch, cwd);
       if (r.ok && r.path) {
         showToast(t.gitWorktreeCreated(r.path), { variant: 'success' });
+        if (r.fetchWarning) {
+          showToast(t.gitWorktreeFetchWarning(r.fetchWarning), { variant: 'warning' });
+        }
         setWorktreeBranch('');
         setWorktreeInputOpen(false);
         const wt = await window.pi.gitWorktreeList(cwd);
@@ -143,7 +146,9 @@ export default function GitBranchButton({
         showToast(
           err === 'invalid branch name'
             ? t.gitWorktreeInvalidBranch
-            : t.gitWorktreeCreateFailed(err || 'unknown'),
+            : err === 'invalid worktree root'
+              ? t.gitWorktreeInvalidRoot
+              : t.gitWorktreeCreateFailed(err || 'unknown'),
           { variant: 'error' }
         );
       }
@@ -171,12 +176,19 @@ export default function GitBranchButton({
 
   const removeWorktree = async (wtPath: string) => {
     if (worktreeBusy) return;
-    if (!window.confirm(t.gitWorktreeRemoveConfirm(wtPath))) return;
+    let ask = true;
+    try {
+      const cfg = await window.pi.worktree.getConfig();
+      if (cfg && cfg.askBeforeDelete === false) ask = false;
+    } catch {
+      // 读配置失败保持默认（询问）
+    }
+    if (ask && !window.confirm(t.gitWorktreeRemoveConfirm(wtPath))) return;
     setWorktreeBusy('remove');
     try {
       let r = await window.pi.gitWorktreeRemove(wtPath, cwd, false);
       if (!r.ok && /modified|untracked|dirty/i.test(r.error || '')) {
-        if (window.confirm(t.gitWorktreeRemoveConfirm(`${wtPath}（包含未提交改动，强制移除？）`))) {
+        if (window.confirm(t.worktreeRemoveDirtyConfirm(wtPath))) {
           r = await window.pi.gitWorktreeRemove(wtPath, cwd, true);
         }
       }

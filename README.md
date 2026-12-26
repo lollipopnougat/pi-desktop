@@ -125,7 +125,7 @@
 ### Git 与改动溯源
 
 - 分支显示与切换（聊天区与状态栏）；非 Git 项目在「非 Git 仓库」右侧提供一键 `git init` 建仓库按钮
-- **工作树管理**：分支下拉中列出 `git worktree` 列表，可新建工作树（按分支名在仓库同级 `<repo>-worktrees/` 目录创建，已有分支直接检出否则 `-b` 新建）、在会话中打开（切换 cwd 并重建 runtime）、移除（脏工作树需确认强制移除，拒绝主工作树与当前目录）
+- **工作树管理**：分支下拉中列出 `git worktree` 列表，可新建工作树（默认在仓库同级 `<repo>-worktrees/<分支>`，也可在设置页「工作树」指定根目录；创建前可选 `git fetch --prune`；已有分支直接检出、远端分支自动 `-b --track`，否则 `-b` 新建）、在会话中打开（切换 cwd 并重建 runtime）、移除（可按设置跳过确认，脏工作树需确认强制移除，拒绝主工作树与当前目录）。设置页「工作树」tab 管理创建/清理选项与受管工作树列表（由 pi-desktop 创建、可在此移除/刷新）
 - **git-ai 改动溯源**：把 edit / write / bash 的 checkpoint 上报给 `git-ai`，使 `git-ai log` / `blame` 能区分 AI 与人工改动；设置页可开关、指定二进制路径、限定上报范围（全部 / 仅文件 / 仅 shell）
 
 ### 视觉能力
@@ -220,7 +220,7 @@ piui/
 │   ├── pi-bridge.ts              # 核心：封装 AgentSession/ModelRuntime，注册全部 IPC
 │   ├── provider-config.ts        # 内置/自定义供应商与凭证读写
 │   ├── model-presets.ts          # 由 SDK 目录构建的模型预设索引
-│   ├── ipc/                      # 按功能拆分的 IPC handler（20 个注册器）
+│   ├── ipc/                      # 按功能拆分的 IPC handler（24 个注册器）
 │   ├── goal/ plan/ subagents/    # 长任务：目标、计划、子 agent
 │   ├── background-tasks/         # 后台任务（bg_run）
 │   ├── memory/ hooks/ mcp/       # 记忆系统、生命周期钩子、MCP 客户端
@@ -230,6 +230,7 @@ piui/
 │   ├── context-usage.ts          # 上下文用量 / 阈值分析
 │   ├── browser/                  # 内置浏览器 + pi-browser MCP 服务
 │   ├── statistics/ logs/ git-ai/ # 用量统计（worker）、日志、改动溯源
+│   ├── worktree/                 # 工作树配置 / 路径解析 / 受管注册表
 │   ├── web-search/               # 内置免 Key 网络搜索（多源降级 + 缓存）
 │   └── tools/                    # 注入给模型的自定义工具（plan/ask/mcp/read_img/web_search）
 ├── preload.ts                    # contextBridge 暴露 window.pi.*
@@ -240,7 +241,7 @@ piui/
 │   │   ├── session/              # 会话侧栏、会话树、搜索、属性弹窗
 │   │   ├── workspace/ code/      # 右侧工作区、Monaco、文件树、diff
 │   │   ├── terminal/             # xterm 终端面板
-│   │   ├── settings/             # 设置页 12 个 tab（分组导航 + 设置搜索）
+│   │   ├── settings/             # 设置页 13 个 tab（分组导航 + 设置搜索）
 │   │   ├── subagents/ background-tasks/ goal/ plan/
 │   │   └── common/               # Icon / Dropdown / Toast / Markdown / 弹窗等
 │   ├── hooks/                    # SDK 事件分发、会话加载、mention、Monaco、全局快捷键
@@ -294,6 +295,7 @@ Electron 主进程 (electron/)
 | `file-history/`                          | 每轮 write/edit 前的文件快照与索引（用于「还原本轮」，单文件 5MB 上限） |
 | `permission-rules.json`                  | 持久化权限规则（allow / deny 前缀与工具规则）                           |
 | `git-ai.json`                            | git-ai 改动溯源（启用 / 路径 / 上报范围）                               |
+| `worktree.json` / `worktrees.json`       | 工作树配置（根目录 / 创建前 fetch / 删除前确认）/ 受管工作树注册表      |
 | `memory/`                                | 长期记忆 Markdown 与项目记忆                                            |
 | `logs/`                                  | 分通道 JSONL 日志                                                       |
 | `sessions/`                              | 会话持久化（JSONL）                                                     |

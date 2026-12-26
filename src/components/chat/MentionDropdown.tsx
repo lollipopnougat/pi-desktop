@@ -55,7 +55,7 @@ export default function MentionDropdown({
   return (
     <div
       ref={listRef}
-      className="absolute bottom-full left-2 mb-1 w-128 max-w-[90vw] rounded-lg border border-od-border-light bg-od-bg-alt shadow-xl z-20 max-h-48 overflow-y-auto"
+      className="absolute bottom-full inset-x-0 mb-1 rounded-lg border border-od-border-light bg-od-bg-alt shadow-xl z-20 max-h-48 overflow-y-auto"
     >
       {group && (
         <div className="sticky top-0 z-10 border-b border-od-border-light bg-od-bg-alt px-3 py-1 text-[0.7rem] font-medium text-od-text-dim">

@@ -24,6 +24,7 @@ export type SettingsTabKey =
   | 'skills'
   | 'mcp'
   | 'memory'
+  | 'worktree'
   | 'hooks'
   | 'shortcuts'
   | 'logs';
@@ -58,7 +59,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { key: 'models', label: t.tabModels, icon: 'brain' },
       { key: 'classifier', label: t.tabClassifier, icon: 'classifier' },
       { key: 'agent', label: t.tabAgent, icon: 'robot' },
-      { key: 'memory', label: t.tabMemory, icon: 'memory' }
+      { key: 'memory', label: t.tabMemory, icon: 'memory' },
+      { key: 'worktree', label: t.tabWorktree, icon: 'branch' }
     ]
   },
   {
@@ -152,6 +154,12 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     title: t.chatSettings,
     section: t.chatSettings,
     keywords: ['聊天', '消息', '书签', '思考块', '工具调用', '折叠', '发送模式', 'markdown']
+  },
+  {
+    tab: 'appearance',
+    title: t.quickReplies,
+    section: t.quickReplies,
+    keywords: ['快捷回复', '快捷按钮', '继续', '回复', 'quick reply', 'quick replies']
   },
   {
     tab: 'appearance',
@@ -278,6 +286,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     title: t.gitAiSection,
     section: t.gitAiSection,
     keywords: ['git-ai', '溯源', 'blame', '改动来源', '上报']
+  },
+  // ===== 工作树 =====
+  {
+    tab: 'worktree',
+    title: '工作树位置与创建清理',
+    section: t.worktreeCreationSection,
+    keywords: ['工作树', 'worktree', '工作副本', '根目录', 'root', 'fetch', '远端', '删除确认', 'git']
+  },
+  {
+    tab: 'worktree',
+    title: '受管工作树列表',
+    section: t.worktreeManagedSection,
+    keywords: ['工作树', 'worktree', '受管', 'managed', '列表', '移除', '刷新']
   },
   // ===== 内置浏览器 =====
   {
