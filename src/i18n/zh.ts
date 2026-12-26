@@ -168,6 +168,7 @@ export const t = {
   // 状态栏
   cacheRead: '缓存读',
   cacheWrite: '缓存写',
+  cacheHitRate: (n: number) => `缓存命中 ${n.toFixed(1)}%`,
 
   // 树视图
   sessionTree: '会话树',
@@ -335,6 +336,31 @@ export const t = {
   gitWorktreeRemoved: '已移除工作树',
   gitWorktreeRemoveFailed: (err: string) => `移除工作树失败: ${err}`,
   gitWorktreeInvalidBranch: '分支名无效',
+  gitWorktreeInvalidRoot: '工作树根目录无效（需为绝对路径或以 ~ 开头）',
+  gitWorktreeFetchWarning: (err: string) => `获取远端更新失败（工作树仍已创建）: ${err}`,
+
+  // 工作树设置（设置页「工作树」tab）
+  worktreeDesc: '管理项目的独立工作副本（git worktree）',
+  worktreeCreationSection: '创建与清理',
+  worktreeRootLabel: '工作树根目录',
+  worktreeRootDesc:
+    '留空使用默认位置（仓库同级 <仓库名>-worktrees/<分支>）；填写后在该目录下按 <仓库名>-worktrees/<分支> 存放',
+  worktreeRootPlaceholder: '留空使用默认位置',
+  worktreeFetchLabel: '创建前先获取远端更新',
+  worktreeFetchDesc: '创建 worktree 前先执行 git fetch --prune，便于从远端分支创建',
+  worktreeAskDeleteLabel: '删除工作树前询问',
+  worktreeAskDeleteDesc: '适用于手动删除的工作树；包含未提交改动时仍会确认是否强制移除',
+  worktreeSaved: '已保存',
+  worktreeSaveFailed: '保存失败',
+  worktreeManagedSection: '受管工作树',
+  worktreeManagedDesc: '由 pi-desktop 创建的工作树；手动或外部创建的不在此列',
+  worktreeRefresh: '刷新受管工作树列表',
+  worktreeManagedLoading: '正在加载…',
+  worktreeManagedEmpty: '暂无工作树',
+  worktreeManagedLoadFailed: (err: string) => `读取工作树列表失败: ${err}`,
+  worktreeManagedMeta: (repo: string, time: string) => `${repo} · 创建于 ${time}`,
+  worktreeNoBranch: '游离 HEAD',
+  worktreeRemoveDirtyConfirm: (p: string) => `${p} 包含未提交改动，强制移除？`,
   mcpSaveSuccess: '已保存',
   mcpSyncSummary: (added: number, removed: number, changed: number, connected: number) =>
     `配置已热生效：新增 ${added}、移除 ${removed}、变更 ${changed}、已连接 ${connected}`,
@@ -657,6 +683,7 @@ export const t = {
   tabSkills: 'Skill 管理',
   tabMemory: '记忆系统',
   tabHooks: '钩子',
+  tabWorktree: '工作树',
   tabShortcuts: '键盘快捷键',
   modelPresetSection: '模型预设',
   // === 键盘快捷键（设置页「键盘快捷键」tab + 全局监听文案） ===
@@ -962,6 +989,11 @@ export const t = {
   defaultModelSaveFailed: '保存失败',
   defaultModelSaved: '已保存，新建会话生效',
   defaultModelUnavailable: '（当前不可用）',
+  defaultThinkingLevelLabel: '默认思考强度',
+  defaultThinkingLevelDesc:
+    '新建会话默认推理强度（settings.json 的 defaultThinkingLevel）；模型不支持时自动调整',
+  defaultThinkingNotSet: '未设置（默认 medium）',
+  defaultThinkingUnsupportedHint: '当前模型不支持，将自动调整',
 
   // 设置页 - 待发送消息默认方式（智能体配置）
   pendingModeSection: '待发送消息',
@@ -1371,6 +1403,12 @@ export const t = {
   monacoSpacesUnit: '空格',
 
   chatSettings: '聊天区',
+  quickReplies: '快捷回复',
+  quickRepliesDesc: '显示在输入框上方；点击按钮会把按钮文案直接作为用户消息发送给模型',
+  quickReplyAdd: '新增快捷回复',
+  quickReplyPlaceholder: '输入按钮文案（也是发送内容）',
+  quickReplyDelete: '删除',
+  quickReplyEmpty: '暂无快捷回复按钮',
 
   // 通知管理
   notifications: '通知',
@@ -1387,6 +1425,7 @@ export const t = {
   notifyOnAskDesc: '模型提问等待回答时发送通知',
   notifyTurnEndTitle: '回复已完成',
   notifyAskTitle: '等待你的回答',
+  quickReplySendFail: '快捷回复发送失败',
   showBookmarks: '用户消息书签',
   showBookmarksDesc:
     '在聊天区域左侧显示书签指示器，用户消息或其后续模型回复可见时，对应书签以黄色标记，点击可快速跳转',

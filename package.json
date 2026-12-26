@@ -1,6 +1,6 @@
 {
   "name": "pi-desktop",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "description": "Pi Desktop App - AI coding assistant powered by pi agent SDK",
   "license": "MIT",
   "main": "dist-electron/main.js",

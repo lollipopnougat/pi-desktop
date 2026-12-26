@@ -319,6 +319,27 @@ export interface GitAiStatus {
   configPath: string;
 }
 
+// ===================== 工作树（Worktree） =====================
+
+/** 工作树配置（~/.pi-desktop/worktree.json） */
+export interface WorktreeConfig {
+  /** 工作树根目录：空串 = 默认位置（仓库同级 <repo>-worktrees/<branch>），支持 ~ 写法 */
+  root: string;
+  /** 创建前先 git fetch --prune（有远端时） */
+  fetchBeforeCreate: boolean;
+  /** 手动删除工作树前是否确认（脏工作树强制移除仍会确认） */
+  askBeforeDelete: boolean;
+}
+
+/** 受管工作树（由 pi-desktop 创建，记录于 ~/.pi-desktop/worktrees.json） */
+export interface ManagedWorktree {
+  path: string;
+  repoRoot: string;
+  branch: string;
+  /** 创建时间（epoch ms；0 = 未知） */
+  createdAt: number;
+}
+
 // ===================== Memory =====================
 
 /** 记忆目标文件 id */
@@ -993,6 +1014,8 @@ interface UiSettings {
   fileTreeWidth?: number;
   /** 聊天区左侧书签指示器是否展示（默认 true） */
   showBookmarks?: boolean;
+  /** 输入框上方的快捷回复按钮（按钮文案即发送内容） */
+  quickReplies?: string[];
   /** 对话中是否显示模型思考块（默认 true） */
   showThinkingBlocks?: boolean;
   /** 连续工具调用默认折叠为摘要（默认 true） */
@@ -1363,6 +1386,16 @@ export interface PiAPI {
     config?: { provider: string; modelId: string } | null;
     error?: string;
   }>;
+  /** 读取默认思考强度（settings.json 的 defaultThinkingLevel，未设置则 null） */
+  getDefaultThinkingLevel(): Promise<string | null>;
+  /** 设置/清除默认思考强度（null = 清除，SDK 缺省 medium）；仅影响新建会话 */
+  setDefaultThinkingLevel(level: string | null): Promise<{
+    ok: boolean;
+    level?: string | null;
+    error?: string;
+  }>;
+  /** 指定默认模型支持的思考等级列表（未指定模型时返回常见等级） */
+  getDefaultModelThinkingLevels(provider: string | null, modelId: string | null): Promise<string[]>;
 
   // === State & messages ===
   getState(): Promise<SessionState>;
@@ -1476,7 +1509,14 @@ export interface PiAPI {
   gitWorktreeAdd(
     branch: string,
     cwd?: string
-  ): Promise<{ ok: boolean; path?: string; branch?: string; error?: string }>;
+  ): Promise<{
+    ok: boolean;
+    path?: string;
+    branch?: string;
+    /** 开启「创建前先 fetch」但 fetch 失败时的提示（工作树仍已创建） */
+    fetchWarning?: string;
+    error?: string;
+  }>;
   gitWorktreeRemove(
     worktreePath: string,
     cwd?: string,
@@ -1775,6 +1815,15 @@ export interface PiAPI {
     ): Promise<{ ok: boolean; config?: WebSearchConfig; error?: string }>;
     /** 用当前配置真的搜一次（不走缓存），返回结果与每个源的尝试情况 */
     test(options?: { query?: string }): Promise<WebSearchTestResult>;
+  };
+
+  // === 工作树（git worktree）设置与受管列表 ===
+  worktree: {
+    getConfig(): Promise<WorktreeConfig>;
+    setConfig(
+      patch: Partial<WorktreeConfig>
+    ): Promise<{ ok: boolean; config?: WorktreeConfig; error?: string }>;
+    listManaged(): Promise<ManagedWorktree[]>;
   };
 
   // === Memory ===

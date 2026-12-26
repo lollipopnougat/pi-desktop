@@ -12,6 +12,9 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import type { PiBridgeContext } from './types';
+import { readWorktreeConfig } from '../worktree/config';
+import { resolveWorktreeTarget } from '../worktree/paths';
+import { addManagedWorktree, removeManagedWorktree } from '../worktree/registry';
 
 /** 带 5s 超时执行 git 命令 */
 function git(
@@ -177,7 +180,10 @@ export function registerGitIpc(ctx: PiBridgeContext) {
     return { installed: true, isRepo: worktrees.length > 0, worktrees };
   });
 
-  /** 新建 git worktree：在仓库同级 <repo>-worktrees/<branch> 创建并检出分支 */
+  /**
+   * 新建 git worktree：按配置的 root（空 = 仓库同级 <repo>-worktrees）与分支名创建并检出分支。
+   * 本地无该分支但远端存在同名分支时，自动建立跟踪分支（开启「创建前先 fetch」时先更新远端引用）。
+   */
   ipcMain.handle('pi:gitWorktreeAdd', async (_e, branchInput: string, cwdInput?: string) => {
     const cwd = resolveCwd(cwdInput);
     const branch = typeof branchInput === 'string' ? branchInput.trim() : '';
@@ -192,24 +198,55 @@ export function registerGitIpc(ctx: PiBridgeContext) {
     const top = await git(['rev-parse', '--show-toplevel'], cwd);
     if (!top.ok) return { ok: false, error: top.error };
     const root = path.resolve(top.stdout.trim());
-    const target = path.join(
-      path.dirname(root),
-      `${path.basename(root)}-worktrees`,
-      branch.replace(/[/\\]/g, '-')
-    );
+    const cfg = readWorktreeConfig();
+    const resolved = resolveWorktreeTarget(root, branch, cfg.root);
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    const target = resolved.path;
     try {
       if (fs.existsSync(target)) return { ok: false, error: 'worktree path already exists' };
       fs.mkdirSync(path.dirname(target), { recursive: true });
     } catch (err: any) {
       return { ok: false, error: String(err?.message || err) };
     }
+    const remotesResult = await git(['remote'], cwd);
+    const remotes = remotesResult.ok
+      ? remotesResult.stdout
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+      : [];
+    let fetchWarning: string | undefined;
+    if (cfg.fetchBeforeCreate && remotes.length > 0) {
+      const fetched = await git(['fetch', '--prune'], cwd, 15000);
+      if (!fetched.ok) fetchWarning = fetched.error;
+    }
     const exists = await git(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], cwd);
+    let remoteRef = '';
+    if (!exists.ok) {
+      for (const remote of remotes) {
+        const ref = `${remote}/${branch}`;
+        const has = await git(['show-ref', '--verify', '--quiet', `refs/remotes/${ref}`], cwd);
+        if (has.ok) {
+          remoteRef = ref;
+          break;
+        }
+      }
+    }
     const args = exists.ok
       ? ['worktree', 'add', target, branch]
-      : ['worktree', 'add', '-b', branch, target];
+      : remoteRef
+        ? ['worktree', 'add', '--track', '-b', branch, target, remoteRef]
+        : ['worktree', 'add', '-b', branch, target];
     const added = await git(args, cwd, 15000);
     if (!added.ok) return { ok: false, error: added.error };
-    return { ok: true, path: target, branch };
+    try {
+      addManagedWorktree({ path: target, repoRoot: root, branch, createdAt: Date.now() });
+    } catch {
+      // 注册表写失败不影响创建结果
+    }
+    return fetchWarning
+      ? { ok: true, path: target, branch, fetchWarning }
+      : { ok: true, path: target, branch };
   });
 
   /** 移除附加 git worktree（拒绝移除主工作树与当前工作目录） */
@@ -232,6 +269,11 @@ export function registerGitIpc(ctx: PiBridgeContext) {
       const args = ['worktree', 'remove', ...(force ? ['--force'] : []), target];
       const removed = await git(args, cwd, 15000);
       if (!removed.ok) return { ok: false, error: removed.error };
+      try {
+        removeManagedWorktree(target);
+      } catch {
+        // 注册表写失败不影响删除结果
+      }
       return { ok: true };
     }
   );

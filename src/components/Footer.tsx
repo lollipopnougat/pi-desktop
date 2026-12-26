@@ -38,6 +38,13 @@ export default function Footer() {
     if (cwd) window.pi.openWith(cwd, 'default').catch(() => {});
   };
 
+  // 缓存命中率 = 缓存读取 ÷（输入 + 缓存读取 + 缓存写入），与数据统计页口径一致
+  const promptTokens = stats
+    ? stats.tokens.input + stats.tokens.cacheRead + stats.tokens.cacheWrite
+    : 0;
+  const cacheHitRate =
+    stats && promptTokens > 0 ? (stats.tokens.cacheRead / promptTokens) * 100 : null;
+
   return (
     <div className="flex items-center justify-between border-t border-od-border px-4 py-1.5 text-xs text-od-text-dim">
       {/* 毛玻璃：底部状态栏不铺底色，露出原生 vibrancy 材质 */}
@@ -94,6 +101,11 @@ export default function Footer() {
                 </span>
               )}
             </span>
+            {cacheHitRate !== null && (
+              <span className="text-od-text-dim" title={t.statsCacheRateHint}>
+                {t.cacheHitRate(cacheHitRate)}
+              </span>
+            )}
             <span className="text-od-border-light">·</span>
             <span className="text-od-green">{t.cost(stats.cost)}</span>
             <span className="text-od-border-light">·</span>

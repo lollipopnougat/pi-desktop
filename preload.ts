@@ -82,6 +82,12 @@ const piAPI = {
     } | null>,
   setDefaultModel: (provider: string | null, modelId: string | null) =>
     ipcRenderer.invoke('pi:setDefaultModel', provider, modelId),
+  getDefaultThinkingLevel: () =>
+    ipcRenderer.invoke('pi:getDefaultThinkingLevel') as Promise<string | null>,
+  setDefaultThinkingLevel: (level: string | null) =>
+    ipcRenderer.invoke('pi:setDefaultThinkingLevel', level),
+  getDefaultModelThinkingLevels: (provider: string | null, modelId: string | null) =>
+    ipcRenderer.invoke('pi:getDefaultModelThinkingLevels', provider, modelId) as Promise<string[]>,
 
   // === State ===
   getState: () => ipcRenderer.invoke('pi:getState'),
@@ -211,6 +217,11 @@ const piAPI = {
     ipcRenderer.invoke('pi:gitWorktreeAdd', branch, cwd),
   gitWorktreeRemove: (worktreePath: string, cwd?: string, force?: boolean) =>
     ipcRenderer.invoke('pi:gitWorktreeRemove', worktreePath, cwd, force),
+  worktree: {
+    getConfig: () => ipcRenderer.invoke('pi:worktree:getConfig'),
+    setConfig: (patch: any) => ipcRenderer.invoke('pi:worktree:setConfig', patch),
+    listManaged: () => ipcRenderer.invoke('pi:worktree:listManaged')
+  },
   // 跨平台 basename（renderer 无法直接用 node path）
   baseName: (p: string) => ipcRenderer.invoke('pi:baseName', p),
 

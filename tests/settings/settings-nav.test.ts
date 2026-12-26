@@ -12,7 +12,7 @@ describe('设置页分组导航', () => {
   it('每个 tab 恰好出现一次', () => {
     const keys = SETTINGS_TABS.map((tab) => tab.key);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(12);
+    expect(keys).toHaveLength(13);
   });
 
   it('分组非空，且 tab 全部能在索引里查回', () => {
@@ -89,6 +89,15 @@ describe('searchSettings', () => {
       const results = searchSettings(tab.label);
       expect(results.some((result) => result.tab.key === tab.key)).toBe(true);
     }
+  });
+
+  it('可搜索到工作树设置与其受管列表分区', () => {
+    const results = searchSettings('工作树');
+    const worktree = results.find((result) => result.tab.key === 'worktree');
+    expect(worktree?.tabHit).toBe(true);
+    const titles = worktree?.entries.map((entry) => entry.title) ?? [];
+    expect(titles).toContain('工作树位置与创建清理');
+    expect(titles).toContain('受管工作树列表');
   });
 
   it('无匹配时返回空数组', () => {

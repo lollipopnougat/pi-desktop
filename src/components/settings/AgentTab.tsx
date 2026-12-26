@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Icon from '../common/Icon';
 import Switch from '../common/Switch';
 import Radio from '../common/Radio';
@@ -67,20 +67,54 @@ function DefaultModelSection() {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [thinkingLevel, setThinkingLevel] = useState(''); // '' = 未设置（SDK 缺省 medium）
+  const [thinkingLevels, setThinkingLevels] = useState<string[]>([
+    'off',
+    'minimal',
+    'low',
+    'medium',
+    'high'
+  ]);
+  const [savingThinking, setSavingThinking] = useState(false);
+  const levelsReqRef = useRef(0);
+
+  const loadThinkingLevels = async (value: string) => {
+    const req = ++levelsReqRef.current;
+    try {
+      let provider: string | null = null;
+      let modelId: string | null = null;
+      if (value) {
+        const sep = value.indexOf('/');
+        provider = value.slice(0, sep);
+        modelId = value.slice(sep + 1);
+      }
+      const levels = await window.pi?.getDefaultModelThinkingLevels(provider, modelId);
+      if (req === levelsReqRef.current && Array.isArray(levels) && levels.length > 0) {
+        setThinkingLevels(levels);
+      }
+    } catch {
+      /* 保留上次等级列表 */
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [available, current] = await Promise.all([
+        const [available, current, currentThinking] = await Promise.all([
           window.pi?.getAvailableModels(),
-          window.pi?.getDefaultModel()
+          window.pi?.getDefaultModel(),
+          window.pi?.getDefaultThinkingLevel()
         ]);
         if (cancelled) return;
         setModels((available ?? []).map((m) => ({ provider: m.provider, id: m.id, name: m.name })));
+        let initialSelected = '';
         if (current?.provider && current?.modelId) {
-          setSelected(`${current.provider}/${current.modelId}`);
+          initialSelected = `${current.provider}/${current.modelId}`;
+          setSelected(initialSelected);
         }
+        if (currentThinking) setThinkingLevel(currentThinking);
+        void loadThinkingLevels(initialSelected);
       } catch {
         if (!cancelled) setLoadError(true);
       } finally {
@@ -94,6 +128,7 @@ function DefaultModelSection() {
 
   const commit = async (value: string) => {
     setSelected(value);
+    void loadThinkingLevels(value);
     if (!loaded || saving) return;
     setSaving(true);
     try {
@@ -113,10 +148,38 @@ function DefaultModelSection() {
     }
   };
 
+  const commitThinking = async (value: string) => {
+    setThinkingLevel(value);
+    if (!loaded || savingThinking) return;
+    setSavingThinking(true);
+    try {
+      const res = await window.pi?.setDefaultThinkingLevel(value === '' ? null : value);
+      if (res && !res.ok) throw new Error(res.error || t.defaultModelSaveFailed);
+      showToast(t.defaultModelSaved, { variant: 'success' });
+    } catch (e: any) {
+      showToast(e?.message || t.defaultModelSaveFailed, { variant: 'error' });
+    } finally {
+      setSavingThinking(false);
+    }
+  };
+
   // 已保存的默认模型可能已不在可用列表（provider 被删/未配密钥）——补一个选项显式标出
   const options = models.map((m) => `${m.provider}/${m.id}`);
   const known = options.includes(selected);
   const extraOption = selected && !known ? selected : null;
+  const thinkingOptions = [
+    { value: '', label: t.defaultThinkingNotSet },
+    ...(thinkingLevel && !thinkingLevels.includes(thinkingLevel)
+      ? [
+          {
+            value: thinkingLevel,
+            label: thinkingLevel,
+            hint: t.defaultThinkingUnsupportedHint
+          }
+        ]
+      : []),
+    ...thinkingLevels.map((level) => ({ value: level, label: level }))
+  ];
 
   return (
     <div className="mb-4">
@@ -124,48 +187,71 @@ function DefaultModelSection() {
         <h3 className="text-xs font-semibold text-od-text">{t.defaultModelSection}</h3>
         <div className="text-xs text-od-text-dim">{t.defaultModelSectionDesc}</div>
       </div>
-      <div className="flex items-center justify-between rounded border border-od-border bg-od-bg-alt px-3 py-2.5">
-        <div className="min-w-0">
-          <div className="text-sm text-od-text-bright">{t.defaultModelLabel}</div>
-          <div className="text-xs text-od-text-dim">
-            {saving ? (
-              <span className="flex items-center gap-1">
-                <Icon name="spinner" spin className="h-3 w-3" />
-                {t.loadingDots}
-              </span>
-            ) : loadError ? (
-              <span className="text-od-red">{t.defaultModelLoadFailed}</span>
-            ) : loaded && models.length === 0 ? (
-              t.defaultModelNoModels
-            ) : extraOption ? (
-              t.defaultModelUnavailable
-            ) : (
-              t.defaultModelNotSet
-            )}
+      <div className="space-y-2.5 rounded border border-od-border bg-od-bg-alt px-3 py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm text-od-text-bright">{t.defaultModelLabel}</div>
+            <div className="text-xs text-od-text-dim">
+              {saving ? (
+                <span className="flex items-center gap-1">
+                  <Icon name="spinner" spin className="h-3 w-3" />
+                  {t.loadingDots}
+                </span>
+              ) : loadError ? (
+                <span className="text-od-red">{t.defaultModelLoadFailed}</span>
+              ) : loaded && models.length === 0 ? (
+                t.defaultModelNoModels
+              ) : extraOption ? (
+                t.defaultModelUnavailable
+              ) : (
+                t.defaultModelNotSet
+              )}
+            </div>
           </div>
+          <Dropdown
+            className="min-w-0 max-w-[55%] shrink-0"
+            fullWidth
+            value={selected}
+            onChange={commit}
+            disabled={!loaded || (models.length === 0 && !extraOption)}
+            searchable
+            searchPlaceholder={t.searchModels}
+            panelWidth="w-72"
+            ariaLabel={t.defaultModelLabel}
+            options={[
+              { value: '', label: t.defaultModelNotSet },
+              ...(extraOption
+                ? [{ value: extraOption, label: extraOption, hint: t.defaultModelUnavailable }]
+                : []),
+              ...models.map((m) => ({
+                value: `${m.provider}/${m.id}`,
+                label: m.name || m.id,
+                hint: `${m.provider}/${m.id}`
+              }))
+            ]}
+          />
         </div>
-        <Dropdown
-          className="min-w-0 max-w-[55%] shrink-0"
-          fullWidth
-          value={selected}
-          onChange={commit}
-          disabled={!loaded || (models.length === 0 && !extraOption)}
-          searchable
-          searchPlaceholder={t.searchModels}
-          panelWidth="w-72"
-          ariaLabel={t.defaultModelLabel}
-          options={[
-            { value: '', label: t.defaultModelNotSet },
-            ...(extraOption
-              ? [{ value: extraOption, label: extraOption, hint: t.defaultModelUnavailable }]
-              : []),
-            ...models.map((m) => ({
-              value: `${m.provider}/${m.id}`,
-              label: m.name || m.id,
-              hint: `${m.provider}/${m.id}`
-            }))
-          ]}
-        />
+        <div className="flex items-center justify-between gap-3 border-t border-od-border-light pt-2.5">
+          <div className="min-w-0">
+            <div className="text-sm text-od-text-bright">
+              {t.defaultThinkingLevelLabel}
+              {savingThinking && (
+                <Icon name="spinner" spin className="ml-1 inline h-3 w-3 align-middle" />
+              )}
+            </div>
+            <div className="text-xs text-od-text-dim">{t.defaultThinkingLevelDesc}</div>
+          </div>
+          <Dropdown
+            className="min-w-0 max-w-[55%] shrink-0"
+            fullWidth
+            value={thinkingLevel}
+            onChange={commitThinking}
+            disabled={!loaded || savingThinking}
+            panelWidth="w-64"
+            ariaLabel={t.defaultThinkingLevelLabel}
+            options={thinkingOptions}
+          />
+        </div>
       </div>
     </div>
   );
